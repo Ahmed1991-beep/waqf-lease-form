@@ -279,12 +279,13 @@
     h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909); h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
     return (h2>>>0).toString(16)+(h1>>>0).toString(16); }
   // ===================== الإعدادات =====================
-  // pin: بصمة رمز القسم (الرمز نفسه غير محفوظ هنا) — phone: رقم واتساب القسم مع رمز الدولة بدون + (مثال 96891234567)
+  // pin: بصمة رمز القسم (الرمز نفسه غير محفوظ هنا)
+  // people: موظفو القسم الذين تُرسل لهم الطلبات — مثال: [{name:'أحمد', phone:'96891234567'}, {name:'سالم', phone:'96899876543'}]
   const DEPTS = {
-    awqaf:    { name:'قسم الأوقاف',                 pin:'f8cf9510b8ab4170', phone:'' },
-    finance:  { name:'قسم الشؤون الإدارية والمالية', pin:'1ec7e8cdec97cf40', phone:'' },
-    legal:    { name:'الباحث القانوني',             pin:'2cb747d71b327b80', phone:'' },
-    director: { name:'الإدارة',                    pin:'1d5fe95b7fac3f2c', phone:'' }
+    awqaf:    { name:'قسم الأوقاف',                 pin:'f8cf9510b8ab4170', people:[] },
+    finance:  { name:'قسم الشؤون الإدارية والمالية', pin:'1ec7e8cdec97cf40', people:[] },
+    legal:    { name:'الباحث القانوني',             pin:'2cb747d71b327b80', people:[] },
+    director: { name:'الإدارة',                    pin:'1d5fe95b7fac3f2c', people:[] }
   };
   const NEXT = { agent:'awqaf', awqaf:'finance', finance:'legal', legal:'director', director:null };
   // ======================================================
@@ -575,14 +576,14 @@
   document.getElementById('btnSend').onclick = ()=>{
     persist();
     const nx = NEXT[role || 'agent']; if (!nx) return;
-    const d = DEPTS[nx], phone = (d.phone || '').replace(/\D/g,'');
+    const d = DEPTS[nx], people = (d.people || []).filter(x=>x && x.phone);
     const n = (state.att||[]).length;
     const bg = document.createElement('div'); bg.className = 'modal-bg';
     bg.innerHTML = '<div class="modal"><h3>إرسال إلى ' + esc(d.name) + '</h3>'
       + '<div data-a="wait">جاري التجهيز...</div>'
       + '<div data-a="ready" hidden>'
-      + '<div style="text-align:right">1️⃣ اضغط الزر، ستفتح محادثة ' + esc(d.name) + ' في واتساب والرسالة جاهزة — اضغط <b>إرسال</b>.</div>'
-      + '<a class="btn" data-a="go" target="_blank" rel="noopener">💬 فتح المحادثة وإرسال</a>'
+      + '<div style="text-align:right">1️⃣ ' + (people.length ? 'اختر الموظف' : 'اضغط الزر واختر المحادثة أو مجموعة القسم') + '، ستفتح المحادثة في واتساب والرسالة جاهزة — اضغط <b>إرسال</b>.</div>'
+      + '<div data-a="list"></div>'
       + (n ? '<div style="text-align:right;margin-top:6px">2️⃣ بعدها أرسل <b>صور المستندات (' + n + ')</b> في نفس المحادثة.</div>' : '')
       + '<div class="note">إذا لم تفتح المحادثة: <button class="btn ghost small" type="button" data-a="copy">📋 نسخ الرسالة</button> والصقها في المحادثة.'
       + '<textarea readonly></textarea></div></div>'
@@ -591,9 +592,11 @@
     document.body.appendChild(bg);
     makeMessage().then(msg=>{
       const ta = bg.querySelector('textarea'); ta.value = msg;
-      const go = bg.querySelector('[data-a=go]');
-      go.href = phone ? ('https://wa.me/' + phone + '?text=' + encodeURIComponent(msg)) : ('https://wa.me/?text=' + encodeURIComponent(msg));
-      if (!phone) go.textContent = '💬 فتح واتساب واختيار المحادثة';
+      const list = bg.querySelector('[data-a=list]'), enc = encodeURIComponent(msg);
+      const addLink = (label, url, ghost)=>{ const a = document.createElement('a'); a.className = 'btn' + (ghost ? ' ghost' : '');
+        a.target = '_blank'; a.rel = 'noopener'; a.href = url; a.textContent = label; list.appendChild(a); };
+      people.forEach(x=>addLink('💬 ' + x.name, 'https://wa.me/' + String(x.phone).replace(/\D/g,'') + '?text=' + enc));
+      addLink(people.length ? '👥 محادثة أخرى أو مجموعة القسم' : '💬 فتح واتساب واختيار المحادثة', 'https://wa.me/?text=' + enc, people.length > 0);
       bg.querySelector('[data-a=copy]').onclick = ()=>copyText(msg, ta).then(ok=>toast(ok ? 'تم النسخ' : 'حدّد النص وانسخه يدوياً'));
       bg.querySelector('[data-a=wait]').hidden = true; bg.querySelector('[data-a=ready]').hidden = false;
     });
