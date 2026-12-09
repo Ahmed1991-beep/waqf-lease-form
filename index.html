@@ -578,7 +578,7 @@
     const rid = state.rid || '';
     state.sentTo = toName; state.sentAt = Date.now(); persist(); updateIndex();
     loadState({ id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2,6) }); persist();
-    const txt = '✔ تم إرسال الطلب ' + rid + ' إلى ' + toName + ' — هذه استمارة جديدة.';
+    const txt = '✔ تم إرسال الطلب \u2066' + rid + '\u2069 إلى ' + toName + ' — هذه استمارة جديدة.';
     try{ sessionStorage.setItem('waqf-sent', txt); }catch(e){}
     showSent(txt); window.scrollTo(0,0);
   }
@@ -779,7 +779,7 @@
     const rec = JSON.parse(JSON.stringify(state)); rec.archivedAt = Date.now();
     try{ await ADB.put(rec); }catch(e){ uiAlert('تعذّر الحفظ في الأرشيف على هذا الجهاز. افتح الرابط في Safari أو Chrome وحاول مرة أخرى.'); return; }
     state.archived = rec.archivedAt; finishSend('الأرشيف');
-    const txt = '✔ تم اعتماد الطلب ' + rec.rid + ' وحفظه في الأرشيف — هذه استمارة جديدة.';
+    const txt = '✔ تم اعتماد الطلب \u2066' + rec.rid + '\u2069 وحفظه في الأرشيف — هذه استمارة جديدة.';
     try{ sessionStorage.setItem('waqf-sent', txt); }catch(e){} showSent(txt);
   }
   function csvCell(v){ v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
