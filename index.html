@@ -221,10 +221,11 @@
     <select class="mi staff-only" id="reqList"></select>
     <label class="mi staff-only" id="btnOpen">📂 فتح ملف<input type="file" id="openFile" accept=".html,.htm,text/html" hidden></label>
     <button class="mi" id="btnSave">💾 حفظ ملف</button>
-    <button class="mi" id="btnPrint">🖨️ طباعة / PDF</button>
+    <button class="mi" id="btnPrint">🖨️ طباعة</button>
+    <button class="mi" id="btnPdf">📄 حفظ PDF</button>
     <button class="mi awqaf-only" id="btnArchive">📁 الأرشيف</button>
     <button class="mi danger" id="btnReset">🗑️ مسح الاستمارة</button>
-    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 9 — 9/12</div>
+    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 10 — 9/12</div>
   </div>
 </div>
 <div class="progress" id="progress"></div>
@@ -819,13 +820,14 @@
       shown.forEach(r=>{
         const it = document.createElement('div'); it.className = 'arch-item';
         it.innerHTML = '<div class="info"><span class="rid"></span> · <b data-f="n"></b><br><span data-f="d" style="color:#555"></span></div>'
-          + '<button class="btn small" type="button" data-a="open">فتح</button><button class="btn ghost small" type="button" data-a="print">🖨️ طباعة</button>'
+          + '<button class="btn small" type="button" data-a="open">فتح</button><button class="btn ghost small" type="button" data-a="pdf">📄 PDF</button><button class="btn ghost small" type="button" data-a="print">🖨️ طباعة</button>'
           + '<button class="btn ghost small" type="button" data-a="del" style="color:#a33">حذف</button>';
         it.querySelector('.rid').textContent = r.rid;
         it.querySelector('[data-f=n]').textContent = r.v.applicant || 'بدون اسم';
         it.querySelector('[data-f=d]').textContent = [r.v.waqf && ('وقف ' + r.v.waqf), TYPES[r.v.reqType] && ('طلب ' + TYPES[r.v.reqType]), r.v.wilaya, 'اعتُمد ' + new Date(r.archivedAt).toLocaleDateString('ar-OM')].filter(Boolean).join(' · ');
         const load = ()=>{ persist(); const st = JSON.parse(JSON.stringify(r)); st.id = 'a' + r.rid; bg.remove(); loadState(st); };
         it.querySelector('[data-a=open]').onclick = ()=>{ load(); toast('تم فتح الطلب ' + r.rid + ' من الأرشيف'); };
+        it.querySelector('[data-a=pdf]').onclick = ()=>{ load(); setTimeout(savePdf, 300); };
         it.querySelector('[data-a=print]').onclick = ()=>{ load(); setTimeout(()=>{ fitPrint(); window.print(); }, 300); };
         it.querySelector('[data-a=del]').onclick = async ()=>{ if (!(await uiConfirm('حذف الطلب ' + r.rid + ' من الأرشيف نهائياً؟', 'حذف'))) return;
           await ADB.del(r.rid); recs = recs.filter(x=>x.rid !== r.rid); draw(); };
@@ -853,6 +855,40 @@
     document.body.appendChild(bg);
   }
   document.getElementById('btnArchive').onclick = ()=>{ document.getElementById('menu').hidden = true; openArchive(); };
+
+  // ===================== حفظ PDF مباشرة (ورقة A4 واحدة) =====================
+  function loadScript(src){ return new Promise((res, rej)=>{ if (document.querySelector('script[data-src="' + src + '"]')) return res();
+    const s = document.createElement('script'); s.src = src; s.dataset.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+  async function makePdf(){
+    const base = /^https?:/.test(location.protocol) ? '' : SITE;
+    await loadScript(base + 'libs/html2canvas.min.js'); await loadScript(base + 'libs/jspdf.umd.min.js');
+    const pg = document.getElementById('page'), root = document.documentElement, y0 = window.scrollY;
+    root.classList.add('pm'); root.style.setProperty('--pz', 1);
+    const tas = [...pg.querySelectorAll('textarea')], old = tas.map(t=>t.style.height);
+    tas.forEach(t=>{ t.style.height = '0px'; t.style.height = (t.scrollHeight + 2) + 'px'; });
+    // الختم (SVG) يُحوَّل إلى صورة عادية حتى يظهر في PDF
+    const si = document.getElementById('stampImg'), siSrc = si.getAttribute('src');
+    if (!si.hidden && siSrc && /^data:image\/svg/.test(siSrc)){
+      try{ const im = await new Promise((res, rej)=>{ const i = new Image(); i.onload = ()=>res(i); i.onerror = rej; i.src = siSrc; });
+        const c = document.createElement('canvas'); c.width = c.height = 400; c.getContext('2d').drawImage(im, 0, 0, 400, 400);
+        await new Promise(res=>{ si.onload = res; si.src = c.toDataURL('image/png'); setTimeout(res, 500); }); si.onload = null; }catch(e){}
+    }
+    let canvas;
+    try{ window.scrollTo(0,0); canvas = await html2canvas(pg, {scale: 2, backgroundColor: '#fff', useCORS: true, logging: false}); }
+    finally{ root.classList.remove('pm'); tas.forEach((t,i)=>t.style.height = old[i]); window.scrollTo(0, y0); if (siSrc) si.setAttribute('src', siSrc); }
+    const pdf = new window.jspdf.jsPDF({unit:'mm', format:'a4'});
+    let w = 200, hh = canvas.height * w / canvas.width; if (hh > 287){ hh = 287; w = canvas.width * hh / canvas.height; }
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (210 - w) / 2, 5, w, hh);
+    return pdf.output('blob');
+  }
+  async function savePdf(){
+    toast('جاري تجهيز ملف PDF...');
+    try{ const blob = await makePdf(); ensureRid();
+      const who = (state.v.applicant || '').trim().replace(/[\\/:*?"<>|]/g,'').slice(0,40);
+      await deliverBlob(blob, 'استمارة_' + state.rid + (who ? '_' + who : '') + '.pdf');
+    }catch(e){ console.error(e); uiAlert('تعذّر إنشاء ملف PDF. تأكد من الاتصال بالإنترنت، أو استخدم «طباعة» ثم «حفظ PDF».'); }
+  }
+  document.getElementById('btnPdf').onclick = ()=>{ document.getElementById('menu').hidden = true; savePdf(); };
 
   // ملاءمة الطباعة لورقة A4 واحدة: يُقاس ارتفاع الاستمارة بقواعد الطباعة ثم تُصغَّر عند الحاجة
   function fitPrint(){
