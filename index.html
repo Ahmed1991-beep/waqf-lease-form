@@ -152,6 +152,44 @@
     #printAtt .pa{break-before:page;text-align:center;font-family:Tahoma,sans-serif;font-size:12px}
     #printAtt .pa img{max-width:100%;max-height:270mm;object-fit:contain}
   }
+  /* نسخة من قواعد الطباعة لقياس الارتفاع قبل الطباعة */
+  html.pm body{background:#fff;font-size:10.8px;line-height:1.32}
+  html.pm .toolbar,html.pm .progress,html.pm .sig-actions .btn,html.pm .badge,html.pm .toast,html.pm .no-print,html.pm .sig-area .ph{display:none!important}
+  html.pm .page{box-shadow:none;margin:0 auto;max-width:none;padding:0}
+  html.pm .frame{height:auto!important}
+  html.pm .b-top,html.pm .b-bot,html.pm .frame,html.pm .sec-title{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  html.pm .sec{break-inside:avoid;margin-top:5px}
+  html.pm .sec-head{margin-bottom:3px}
+  html.pm .sec-title{font-size:11.5px;padding:0 12px 0 16px}
+  html.pm .row{margin:1px 0;gap:2px 12px}
+  html.pm .opts{margin:0}
+  html.pm .opts li{margin:0}
+  html.pm .decl{margin:3px 0}
+  html.pm .sig-area{height:28px;border-color:#e2e2e2}
+  html.pm .sigbox{display:flex;align-items:center;gap:6px}
+  html.pm .sigbox .sig-area{flex:1}
+  html.pm .sigbox>div[data-sig]{flex:1}
+  html.pm .sec-title{border-radius:0 0 0 10px}
+  html.pm .to{font-size:11px}
+  html.pm .sig-actions{margin-top:0;font-size:9px}
+  html.pm input[type=radio]{transform:none}
+  html.pm textarea{border:none;border-bottom:1px dotted #888;min-height:0;height:auto;resize:none;overflow:hidden}
+  html.pm .final{margin-top:6px;font-size:13px}
+  html.pm input[type=date]::-webkit-calendar-picker-indicator{display:none}
+  html.pm .att-btns,html.pm .att-note,html.pm .att .del,html.pm .att select,html.pm .att-empty{display:none!important}
+  html.pm .stamp-ctl,html.pm .modal-bg{display:none!important}
+  html.pm .seal-img{width:78px;height:78px;top:-14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  html.pm .att-desc,html.pm .att .thumb,html.pm .att .row2{display:none!important}
+  html.pm .att-list{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0}
+  html.pm .att{border:none;padding:0;font-size:10.5px;background:none}
+  html.pm .att .nm::before{content:"▪ "}
+  html.pm #printAtt{display:none!important}
+  html.pm .staff-lock .sig-area{background:#fff}
+  html.pm input.empty{color:transparent!important}
+  html.pm #printAtt .pa{break-before:page;text-align:center;font-family:Tahoma,sans-serif;font-size:12px}
+  html.pm #printAtt .pa img{max-width:100%;max-height:270mm;object-fit:contain}
+  html.pm .page{width:calc(200mm / var(--pz,1));max-width:none;zoom:var(--pz,1)}
+  @media print{.page{zoom:var(--pz,1)}}
 </style>
 </head>
 <body>
@@ -706,7 +744,26 @@
     });
   };
 
-  document.getElementById('btnPrint').onclick = ()=>window.print();
+  // ملاءمة الطباعة لورقة A4 واحدة: يُقاس ارتفاع الاستمارة بقواعد الطباعة ثم تُصغَّر عند الحاجة
+  function fitPrint(){
+    const pg = document.getElementById('page'), root = document.documentElement;
+    root.style.removeProperty('--pz'); root.classList.add('pm');
+    const grow = ()=>pg.querySelectorAll('textarea').forEach(t=>{ if (t.dataset.ph === undefined) t.dataset.ph = t.style.height || '';
+      t.style.height = '0px'; t.style.height = (t.scrollHeight + 2) + 'px'; });
+    const avail = 287 * 96 / 25.4 - 8;
+    let z = 1;
+    for (let i = 0; i < 6; i++){
+      root.style.setProperty('--pz', z); grow();
+      const ht = pg.getBoundingClientRect().height;
+      if (ht <= avail) break;
+      z = Math.max(0.45, Math.floor(z * avail / ht * 0.995 * 1000) / 1000);
+    }
+    root.classList.remove('pm');
+    return z;
+  }
+  window.addEventListener('beforeprint', fitPrint);
+  window.addEventListener('afterprint', ()=>document.querySelectorAll('#page textarea').forEach(t=>{ if (t.dataset.ph !== undefined){ t.style.height = t.dataset.ph; delete t.dataset.ph; } }));
+  document.getElementById('btnPrint').onclick = ()=>{ fitPrint(); window.print(); };
   document.getElementById('btnReset').onclick = async ()=>{
     if(!(await uiConfirm('مسح كل البيانات والتواقيع والبدء باستمارة جديدة؟', 'مسح'))) return;
     state.v = {}; state.sig = {}; state.att = []; state.stamp = null; persist();
