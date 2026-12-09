@@ -207,7 +207,7 @@
     <button class="mi" id="btnSave">💾 حفظ ملف</button>
     <button class="mi" id="btnPrint">🖨️ طباعة / PDF</button>
     <button class="mi danger" id="btnReset">🗑️ مسح الاستمارة</button>
-    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 4 — 9/12</div>
+    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 5 — 9/12</div>
   </div>
 </div>
 <div class="progress" id="progress"></div>
@@ -575,7 +575,7 @@
   }
   function persist(){
     state.savedAt = Date.now();
-    setTimeout(updateIndex, 0);
+    setTimeout(updateIndex, 0); prepMsg();
     try{ localStorage.setItem(KEY(), JSON.stringify(state)); }catch(e){ if(e && /quota/i.test(e.name + ' ' + e.message) && !persist.warned){ persist.warned=1; toast('المرفقات كبيرة — اضغط «حفظ نسخة» حتى لا تضيع'); } }
   }
 
@@ -712,43 +712,41 @@
   };
 
   // ---------- الإرسال المباشر للقسم التالي عبر واتساب ----------
-  document.getElementById('btnSend').onclick = ()=>{
+  // الرسالة تُجهَّز مسبقاً حتى يفتح واتساب فوراً عند الضغط (متصفح الآيفون يمنع فتح التطبيقات بعد انتظار)
+  let MC = { k:null, msg:null };
+  function msgKey(){ const sg = state.sig || {};
+    return JSON.stringify([state.id, state.rid, state.v, Object.keys(sg).map(k=>k + (sg[k].at || '')), state.stamp && state.stamp.at, (state.att||[]).length]); }
+  function prepMsg(){ clearTimeout(prepMsg.t); prepMsg.t = setTimeout(async ()=>{
+    const v = state.v || {}; if (!(Object.keys(state.sig||{}).length || v.applicant || v.waqf)) return;
+    ensureRid(); const k0 = msgKey(); try{ const m = await makeMessage(); if (msgKey() === k0) MC = { k:k0, msg:m }; }catch(e){}
+  }, 300); }
+  function openWhatsApp(phone, msg, toName){
+    const ph = String(phone || '').replace(/\D/g,''), enc = encodeURIComponent(msg);
+    const app = 'whatsapp://send?' + (ph ? 'phone=' + ph + '&' : '') + 'text=' + enc;
+    const web = 'https://wa.me/' + ph + '?text=' + enc;
+    const n = (state.att||[]).length;
+    finishSend(toName);
+    if (n) showSent(document.getElementById('sentText').textContent + ' أرسل صور المستندات (' + n + ') في نفس المحادثة.');
+    const t = setTimeout(()=>{ if (!document.hidden) location.href = web; }, 2000);
+    document.addEventListener('visibilitychange', ()=>clearTimeout(t), {once:true});
+    location.href = app;
+  }
+  document.getElementById('btnSend').onclick = async ()=>{
     persist();
     const nx = NEXT[role || 'agent']; if (!nx) return;
     const d = DEPTS[nx], people = (d.people || []).filter(x=>x && x.phone);
-    const n = (state.att||[]).length;
+    let msg = (MC.k && MC.k === msgKey()) ? MC.msg : null;
+    if (!msg){ toast('جاري التجهيز...'); msg = await makeMessage(); MC = { k: msgKey(), msg }; }
+    if (people.length <= 1){ openWhatsApp(people[0] && people[0].phone, msg, d.name); return; }
+    // أكثر من موظف في القسم: اختيار الموظف ثم يفتح واتساب مباشرة
     const bg = document.createElement('div'); bg.className = 'modal-bg';
-    bg.innerHTML = '<div class="modal"><h3>إرسال إلى ' + esc(d.name) + '</h3>'
-      + '<div data-a="wait">جاري التجهيز...</div>'
-      + '<div data-a="ready" hidden>'
-      + '<div style="text-align:right">1️⃣ ' + (people.length ? 'اختر الموظف' : 'اضغط الزر واختر المحادثة أو مجموعة القسم') + '، ستفتح المحادثة في واتساب والرسالة جاهزة — اضغط <b>إرسال</b>.</div>'
-      + '<div data-a="list"></div>'
-      + (n ? '<div style="text-align:right;margin-top:6px">2️⃣ بعدها أرسل <b>صور المستندات (' + n + ')</b> في نفس المحادثة.</div>' : '')
-      + '<div class="note">إذا لم تفتح المحادثة: <button class="btn ghost small" type="button" data-a="copy">📋 نسخ الرسالة</button> والصقها في المحادثة.'
-      + '<textarea readonly></textarea></div></div>'
-      + '<button class="btn ghost" type="button" data-a="close">إغلاق</button></div>';
+    bg.innerHTML = '<div class="modal"><h3>إرسال إلى ' + esc(d.name) + '</h3><div data-a="list"></div>'
+      + '<button class="btn ghost" type="button" data-a="close">إلغاء</button></div>';
+    const list = bg.querySelector('[data-a=list]');
+    people.forEach(x=>{ const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = '💬 ' + x.name;
+      b.onclick = ()=>{ bg.remove(); openWhatsApp(x.phone, msg, d.name); }; list.appendChild(b); });
     bg.querySelector('[data-a=close]').onclick = ()=>bg.remove();
     document.body.appendChild(bg);
-    makeMessage().then(msg=>{
-      const ta = bg.querySelector('textarea'); ta.value = msg;
-      const list = bg.querySelector('[data-a=list]'), enc = encodeURIComponent(msg);
-      // يفتح تطبيق واتساب مباشرة (whatsapp://)، وإن لم يفتح خلال ثانيتين يجرّب رابط wa.me
-      const addLink = (label, phone, ghost)=>{
-        const ph = String(phone || '').replace(/\D/g,'');
-        const app = 'whatsapp://send?' + (ph ? 'phone=' + ph + '&' : '') + 'text=' + enc;
-        const web = 'https://wa.me/' + ph + '?text=' + enc;
-        const a = document.createElement('a'); a.className = 'btn' + (ghost ? ' ghost' : ''); a.href = app; a.textContent = label;
-        a.onclick = e=>{ e.preventDefault(); copyText(msg, bg.querySelector('textarea'));
-          const t = setTimeout(()=>{ if (!document.hidden) location.href = web; }, 2000);
-          document.addEventListener('visibilitychange', ()=>clearTimeout(t), {once:true});
-          finishSend(DEPTS[nx].name); bg.remove();
-          location.href = app; };
-        list.appendChild(a); };
-      people.forEach(x=>addLink('💬 ' + x.name, x.phone));
-      addLink(people.length ? '👥 محادثة أخرى أو مجموعة القسم' : '💬 فتح واتساب واختيار المحادثة', '', people.length > 0);
-      bg.querySelector('[data-a=copy]').onclick = ()=>copyText(msg, ta).then(ok=>{ toast(ok ? 'تم النسخ' : 'حدّد النص وانسخه يدوياً'); if (ok) finishSend(DEPTS[nx].name); });
-      bg.querySelector('[data-a=wait]').hidden = true; bg.querySelector('[data-a=ready]').hidden = false;
-    });
   };
 
   // ملاءمة الطباعة لورقة A4 واحدة: يُقاس ارتفاع الاستمارة بقواعد الطباعة ثم تُصغَّر عند الحاجة
