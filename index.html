@@ -103,7 +103,7 @@
   .staff-lock .sig-area .ph{color:#9a8f86}
   .staff-lock input,.staff-lock textarea{background:transparent}
   .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
-  body:not(.role-director) .director-only{display:none!important}
+  body:not(.role-awqaf) .awqaf-only{display:none!important}
   .modal.arch{max-width:720px;max-height:88vh;overflow:auto;text-align:right}
   .arch-tools{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
   .arch-tools input{flex:1;min-width:160px;font:inherit;padding:6px 10px;border:1px solid #ccc;border-radius:8px}
@@ -214,9 +214,9 @@
     <label class="mi staff-only" id="btnOpen">📂 فتح ملف<input type="file" id="openFile" accept=".html,.htm,text/html" hidden></label>
     <button class="mi" id="btnSave">💾 حفظ ملف</button>
     <button class="mi" id="btnPrint">🖨️ طباعة / PDF</button>
-    <button class="mi director-only" id="btnArchive">📁 الأرشيف</button>
+    <button class="mi awqaf-only" id="btnArchive">📁 الأرشيف</button>
     <button class="mi danger" id="btnReset">🗑️ مسح الاستمارة</button>
-    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 6 — 9/12</div>
+    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 7 — 9/12</div>
   </div>
 </div>
 <div class="progress" id="progress"></div>
@@ -365,7 +365,7 @@
     legal:    { name:'الباحث القانوني',             pin:'2a795f88e694595a', people:[{name:'رقم التجربة', phone:'96894442263'}] },
     director: { name:'الإدارة',                    pin:'2377121abe07ff17', people:[{name:'رقم التجربة', phone:'96894442263'}] }
   };
-  const NEXT = { agent:'awqaf', awqaf:'finance', finance:'legal', legal:'director', director:null };
+  const NEXT = { agent:'awqaf', awqaf:'finance', finance:'legal', legal:'director', director:'awqaf' };
   // ======================================================
   let state = {v:{}, sig:{}, id:null};
 
@@ -418,14 +418,16 @@
   const uiConfirm = (m, ok) => uiDialog(m, {ok: ok || 'نعم'});
   const uiPrompt = (m, o) => uiDialog(m, Object.assign({input:true}, o || {}));
 
+  // الطلب المعتمد من الإدارة يعود لقسم الأوقاف ليُحفظ في الأرشيف
+  function isFinal(){ return role === 'awqaf' && !!(state.sig && state.sig.director); }
   function applyMode(){
     document.body.classList.toggle('agent-mode', !role);
     Object.keys(DEPTS).forEach(k=>document.body.classList.toggle('role-'+k, role === k));
     document.getElementById('modeHint').textContent = role ? ('🔓 ' + DEPTS[role].name) : '';
     document.getElementById('btnStaff').textContent = role ? ('🚪 خروج من ' + DEPTS[role].name) : '🔒 دخول قسم (للموظفين)';
-    const nx = NEXT[role || 'agent'];
+    const nx = isFinal() ? null : NEXT[role || 'agent'];
     const bs = document.getElementById('btnSend');
-    bs.textContent = nx ? '📤 إرسال' : '📁 اعتماد وحفظ في الأرشيف'; bs.title = nx ? ('إرسال إلى ' + DEPTS[nx].name) : '';
+    bs.textContent = nx ? '📤 إرسال' : '📁 حفظ في الأرشيف'; bs.title = nx ? ('إرسال إلى ' + DEPTS[nx].name) : '';
     bs.hidden = false;
     renderSigs();
     const dd = document.querySelector('[data-k=doneDate]'); if (dd) dd.disabled = role !== 'director';
@@ -696,11 +698,15 @@
   // فتح الطلب تلقائياً من الرابط
   try{ const s = sessionStorage.getItem('waqf-sent'); if (s) showSent(s); }catch(e){}
   document.getElementById('sentClose').onclick = ()=>{ showSent(''); try{ sessionStorage.removeItem('waqf-sent'); }catch(e){} };
-  if (location.hash.indexOf(MSG_TAG) === 0){
+  function importFromHash(){
+    if (location.hash.indexOf(MSG_TAG) !== 0) return;
     const hashText = decodeURIComponent(location.hash);
     try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
     setTimeout(()=>{ readMessage(hashText).then(importData).catch(()=>uiAlert('الرابط ناقص أو تالف — اطلب من المرسل إعادة الإرسال.')); }, 50);
   }
+  importFromHash();
+  // إذا كانت الصفحة مفتوحة أصلاً وضغط الموظف رابط طلب آخر
+  window.addEventListener('hashchange', importFromHash);
   document.getElementById('btnSave').onclick = ()=>{ // حفظ ملف كامل مع المرفقات
     persist();
     ensureRid();
@@ -742,7 +748,7 @@
   }
   document.getElementById('btnSend').onclick = async ()=>{
     persist();
-    const nx = NEXT[role || 'agent']; if (!nx){ archiveCurrent(); return; }
+    const nx = isFinal() ? null : NEXT[role || 'agent']; if (!nx){ archiveCurrent(); return; }
     const d = DEPTS[nx], people = (d.people || []).filter(x=>x && x.phone);
     let msg = (MC.k && MC.k === msgKey()) ? MC.msg : null;
     if (!msg){ toast('جاري التجهيز...'); msg = await makeMessage(); MC = { k: msgKey(), msg }; }
@@ -773,13 +779,13 @@
   };
   const TYPES = { new:'إبرام', renew:'تجديد', cancel:'إلغاء', other:'أخرى' };
   async function archiveCurrent(){
-    if (!state.sig || !state.sig.director){ uiAlert('وقّع في خانة الإدارة أولاً، ثم اضغط «اعتماد وحفظ في الأرشيف».'); return; }
+    if (!state.sig || !state.sig.director){ uiAlert('الطلب لم يُعتمد من الإدارة بعد.'); return; }
     ensureRid();
-    if (!state.stamp && !(await uiConfirm('لم يُوضع ختم الإدارة. حفظ في الأرشيف بدون ختم؟', 'حفظ'))) return;
+    if (!state.stamp && !(await uiConfirm('الطلب بدون ختم الإدارة. حفظه في الأرشيف؟', 'حفظ'))) return;
     const rec = JSON.parse(JSON.stringify(state)); rec.archivedAt = Date.now();
     try{ await ADB.put(rec); }catch(e){ uiAlert('تعذّر الحفظ في الأرشيف على هذا الجهاز. افتح الرابط في Safari أو Chrome وحاول مرة أخرى.'); return; }
     state.archived = rec.archivedAt; finishSend('الأرشيف');
-    const txt = '✔ تم اعتماد الطلب \u2066' + rec.rid + '\u2069 وحفظه في الأرشيف — هذه استمارة جديدة.';
+    const txt = '✔ تم حفظ الطلب \u2066' + rec.rid + '\u2069 في الأرشيف — هذه استمارة جديدة.';
     try{ sessionStorage.setItem('waqf-sent', txt); }catch(e){} showSent(txt);
   }
   function csvCell(v){ v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
