@@ -288,10 +288,10 @@
   // pin: بصمة رمز القسم (الرمز نفسه غير محفوظ هنا)
   // people: موظفو القسم الذين تُرسل لهم الطلبات — مثال: [{name:'أحمد', phone:'96891234567'}, {name:'سالم', phone:'96899876543'}]
   const DEPTS = {
-    awqaf:    { name:'قسم الأوقاف',                 pin:'f8cf9510b8ab4170', people:[] },
-    finance:  { name:'قسم الشؤون الإدارية والمالية', pin:'1ec7e8cdec97cf40', people:[] },
-    legal:    { name:'الباحث القانوني',             pin:'2cb747d71b327b80', people:[] },
-    director: { name:'الإدارة',                    pin:'1d5fe95b7fac3f2c', people:[] }
+    awqaf:    { name:'قسم الأوقاف',                 pin:'f8cf9510b8ab4170', people:[{name:'رقم التجربة', phone:'96894442263'}] },
+    finance:  { name:'قسم الشؤون الإدارية والمالية', pin:'1ec7e8cdec97cf40', people:[{name:'رقم التجربة', phone:'96894442263'}] },
+    legal:    { name:'الباحث القانوني',             pin:'2cb747d71b327b80', people:[{name:'رقم التجربة', phone:'96894442263'}] },
+    director: { name:'الإدارة',                    pin:'1d5fe95b7fac3f2c', people:[{name:'رقم التجربة', phone:'96894442263'}] }
   };
   const NEXT = { agent:'awqaf', awqaf:'finance', finance:'legal', legal:'director', director:null };
   // ======================================================
