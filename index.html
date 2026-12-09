@@ -225,7 +225,7 @@
     <button class="mi" id="btnPdf">📄 حفظ PDF</button>
     <button class="mi awqaf-only" id="btnArchive">📁 الأرشيف</button>
     <button class="mi danger" id="btnReset">🗑️ مسح الاستمارة</button>
-    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 11 — 9/12</div>
+    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 12 — 9/12</div>
   </div>
 </div>
 <div class="progress" id="progress"></div>
@@ -634,16 +634,17 @@
   // ---------- رابط مختصر (الإصدار 2): التوقيع يُرسل كنقاط سوداء/بيضاء مضغوطة بدل صورة كاملة ----------
   const SIG_W = 240, INK = [11,45,107];
   function loadImg(src){ return new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=src; }); }
-  async function sigBits(src){
-    const img = await loadImg(src), w = SIG_W, h = Math.max(1, Math.min(120, Math.round(img.height * w / img.width)));
+  async function sigBits(src, W){
+    const img = await loadImg(src), w = W || SIG_W, h = Math.max(1, Math.min(W ? W : 120, Math.round(img.height * w / img.width)));
     const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
     const a = g.getImageData(0, 0, w, h).data, bits = new Uint8Array(Math.ceil(w * h / 8));
-    for (let i = 0; i < w * h; i++) if (a[i*4+3] > 60) bits[i >> 3] |= 128 >> (i & 7);
-    return { w, h, bits };
+    const sum = [0,0,0]; let n = 0;
+    for (let i = 0; i < w * h; i++) if (a[i*4+3] > 60){ bits[i >> 3] |= 128 >> (i & 7); sum[0] += a[i*4]; sum[1] += a[i*4+1]; sum[2] += a[i*4+2]; n++; }
+    return { w, h, bits, col: n ? sum.map(x=>Math.round(x / n)) : null };
   }
-  function bitsToImg(w, h, bits){
+  function bitsToImg(w, h, bits, col){ const C = col || INK;
     const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), im = g.createImageData(w, h);
-    for (let i = 0; i < w * h; i++) if (bits[i >> 3] & (128 >> (i & 7))){ im.data[i*4]=INK[0]; im.data[i*4+1]=INK[1]; im.data[i*4+2]=INK[2]; im.data[i*4+3]=255; }
+    for (let i = 0; i < w * h; i++) if (bits[i >> 3] & (128 >> (i & 7))){ im.data[i*4]=C[0]; im.data[i*4+1]=C[1]; im.data[i*4+2]=C[2]; im.data[i*4+3]=255; }
     g.putImageData(im, 0, 0);
     const big = document.createElement('canvas'); big.width = w * 2; big.height = h * 2; const bg = big.getContext('2d');
     bg.imageSmoothingEnabled = true; bg.imageSmoothingQuality = 'high'; bg.drawImage(c, 0, 0, w * 2, h * 2);
@@ -656,7 +657,10 @@
     let off = 0;
     for (const k of Object.keys(state.sig || {})){
       const b = await sigBits(state.sig[k].img); head.s[k] = [state.sig[k].at, b.w, b.h, b.bits.length]; parts.push(b.bits); off += b.bits.length; }
-    if (state.stamp) head.st = state.stamp.at;
+    // الختم الجاهز يُعاد رسمه عند المستلم، أما صورة الختم الأصلي المرفوعة فتُرسل مضغوطة
+    if (state.stamp){ head.st = state.stamp.at;
+      if (state.stamp.img && !/^data:image\/svg/.test(state.stamp.img)){
+        try{ const sb = await sigBits(state.stamp.img, 200); head.sti = [sb.w, sb.h, sb.bits.length, sb.col]; parts.push(sb.bits); off += sb.bits.length; }catch(e){} } }
     const js = new TextEncoder().encode(JSON.stringify(head)), out = new Uint8Array(4 + js.length + off);
     new DataView(out.buffer).setUint32(0, js.length); out.set(js, 4);
     let p = 4 + js.length; parts.forEach(b=>{ out.set(b, p); p += b.length; });
@@ -668,8 +672,10 @@
     const head = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + n)));
     const d = { rid: head.rid, v: head.v || {}, sig: {} }; let p = 4 + n;
     for (const k of Object.keys(head.s || {})){ const [at, w, h, len] = head.s[k]; d.sig[k] = { at, img: bitsToImg(w, h, raw.subarray(p, p + len)) }; p += len; }
-    if (head.st){ const ds = String(head.st).split(' ')[0]; let saved = null; try{ saved = localStorage.getItem(STAMP_KEY); }catch(e){}
-      d.stamp = { at: head.st, img: saved || genStamp(ds) }; }
+    if (head.st){
+      if (head.sti){ const [w, h, len, col] = head.sti; d.stamp = { at: head.st, img: bitsToImg(w, h, raw.subarray(p, p + len), col || [156,27,44]) }; p += len; }
+      else d.stamp = { at: head.st, img: genStamp(String(head.st).split(' ')[0]) };
+    }
     return d;
   }
   async function makeMessage(){
