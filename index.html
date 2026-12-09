@@ -80,7 +80,7 @@
   .att .del{border:none;background:none;color:#b00;cursor:pointer;font-size:12px}
   .att-empty{color:#aaa;font-family:Tahoma,sans-serif;font-size:13px;padding:10px;text-align:center;border:1px dashed #ddd;border-radius:6px}
   #printAtt{display:none}
-  body.agent-mode .staff-only, body.agent-mode .stamp-ctl{display:none!important}
+  body.agent-mode .staff-only, body:not(.role-director) .stamp-ctl{display:none!important}
   .staff-lock .sig-area{background:#f6f2ee}
   .staff-lock .sig-area .ph{color:#9a8f86}
   .staff-lock input,.staff-lock textarea{background:transparent}
@@ -137,14 +137,13 @@
 <body>
 
 <div class="toolbar">
-  <button class="btn" id="btnSave">📤 حفظ وإرسال</button>
+  <button class="btn" id="btnSend">📤 إرسال</button>
+  <button class="btn ghost" id="btnSave">💾 حفظ ملف</button>
   <button class="btn ghost" id="btnPrint">🖨️ طباعة / PDF</button>
-  <label class="btn ghost" id="btnOpen">📂 فتح ملف<input type="file" id="openFile" accept=".html,.htm,text/html" hidden></label>
+  <button class="btn ghost" id="btnStaff">🔒 دخول قسم</button>
+  <button class="btn ghost staff-only" id="btnImport">📥 استيراد رسالة</button>
+  <label class="btn ghost staff-only" id="btnOpen">📂 فتح ملف<input type="file" id="openFile" accept=".html,.htm,text/html" hidden></label>
   <button class="btn ghost" id="btnReset">مسح الاستمارة</button>
-  <button class="btn ghost" id="btnStaff">🔒 دخول الموظف</button>
-  <button class="btn ghost staff-only" id="btnBlank">📄 نسخة فارغة للوكلاء</button>
-  <button class="btn ghost staff-only" id="btnImport">📥 استيراد رسالة وكيل</button>
-  <button class="btn ghost staff-only" id="btnPin">تغيير رمز الموظف</button>
   <span class="hint" id="modeHint"></span>
 </div>
 <div class="progress" id="progress"></div>
@@ -279,7 +278,16 @@
     for(let i=0;i<s.length;i++){ const c=s.charCodeAt(i); h1=Math.imul(h1^c,2654435761); h2=Math.imul(h2^c,1597334677); }
     h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909); h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
     return (h2>>>0).toString(16)+(h1>>>0).toString(16); }
-  const DEFAULT_PIN_HASH = hashPin('1234');
+  // ===================== الإعدادات =====================
+  // pin: بصمة رمز القسم (الرمز نفسه غير محفوظ هنا) — phone: رقم واتساب القسم مع رمز الدولة بدون + (مثال 96891234567)
+  const DEPTS = {
+    awqaf:    { name:'قسم الأوقاف',                 pin:'f8cf9510b8ab4170', phone:'' },
+    finance:  { name:'قسم الشؤون الإدارية والمالية', pin:'1ec7e8cdec97cf40', phone:'' },
+    legal:    { name:'الباحث القانوني',             pin:'2cb747d71b327b80', phone:'' },
+    director: { name:'الإدارة',                    pin:'1d5fe95b7fac3f2c', phone:'' }
+  };
+  const NEXT = { agent:'awqaf', awqaf:'finance', finance:'legal', legal:'director', director:null };
+  // ======================================================
   let state = {v:{}, sig:{}, id:null};
 
   // ---------- load ----------
@@ -297,10 +305,14 @@
     const ls = JSON.parse(localStorage.getItem(LS) || 'null');
     if (ls && (ls.savedAt||0) > (state.savedAt||0)) state = ls;
   }catch(e){}
-  if (!state.pinHash) state.pinHash = DEFAULT_PIN_HASH;
-  const STAFF_KEY = 'waqf-lease-form:staff';
-  let isStaff = false; try{ isStaff = localStorage.getItem(STAFF_KEY) === state.pinHash; }catch(e){}
-  try{ if (!isStaff) isStaff = sessionStorage.getItem(STAFF_KEY) === state.pinHash; }catch(e){}
+  const ROLE_KEY = 'waqf-lease-form:role';
+  function readRole(){
+    let v = null; try{ v = sessionStorage.getItem(ROLE_KEY); }catch(e){}
+    if (!v){ try{ v = localStorage.getItem(ROLE_KEY); }catch(e){} }
+    if (!v) return null; const [r, hsh] = v.split(':');
+    return (DEPTS[r] && DEPTS[r].pin === hsh) ? r : null;
+  }
+  let role = readRole();
 
   // ---------- نوافذ داخل الصفحة (بدل نوافذ المتصفح التي يمنعها واتساب) ----------
   function uiDialog(msg, opts){
@@ -327,13 +339,18 @@
   const uiPrompt = (m, o) => uiDialog(m, Object.assign({input:true}, o || {}));
 
   function applyMode(){
-    document.body.classList.toggle('agent-mode', !isStaff);
-    document.getElementById('modeHint').textContent = isStaff
-      ? '🔓 وضع الموظف مفعّل — كل الأقسام متاحة.'
-      : 'عبّئ بياناتك ووقّع وأرفق المستندات، ثم «حفظ وإرسال» للإدارة.';
-    document.getElementById('btnStaff').textContent = isStaff ? '🔓 خروج من وضع الموظف' : '🔒 دخول الموظف';
+    document.body.classList.toggle('agent-mode', !role);
+    Object.keys(DEPTS).forEach(k=>document.body.classList.toggle('role-'+k, role === k));
+    document.getElementById('modeHint').textContent = role
+      ? ('🔓 ' + DEPTS[role].name + ' — يمكنك تعبئة قسمك فقط.')
+      : 'عبّئ بياناتك ووقّع وأرفق المستندات، ثم اضغط «إرسال».';
+    document.getElementById('btnStaff').textContent = role ? ('🔓 خروج (' + DEPTS[role].name + ')') : '🔒 دخول قسم';
+    const nx = NEXT[role || 'agent'];
+    const bs = document.getElementById('btnSend');
+    bs.textContent = nx ? ('📤 إرسال إلى ' + DEPTS[nx].name) : '✔ آخر مرحلة';
+    bs.hidden = !nx;
     renderSigs();
-    const dd = document.querySelector('[data-k=doneDate]'); if (dd) dd.disabled = !isStaff;
+    const dd = document.querySelector('[data-k=doneDate]'); if (dd) dd.disabled = role !== 'director';
   }
 
   // ---------- fields ----------
@@ -361,16 +378,16 @@
     sec0.querySelectorAll('[data-k]').forEach(el=>{ el.disabled = false; el.readOnly = false; });
     holder.innerHTML = '<div class="sig-area"></div><div class="sig-actions"></div>';
     const area = holder.querySelector('.sig-area'), acts = holder.querySelector('.sig-actions');
-    if (!isStaff && STAFF_SECS.includes(key)){
+    if (STAFF_SECS.includes(key) && key !== role){
       const s = state.sig[key];
-      area.innerHTML = s ? '<img alt="توقيع">' : '<div class="ph">🔒 يُعبأ من قبل الموظف المختص</div>';
+      area.innerHTML = s ? '<img alt="توقيع">' : '<div class="ph">🔒 يُعبأ من ' + DEPTS[key].name + '</div>';
       if (s) area.querySelector('img').src = s.img;
       acts.innerHTML = s ? '<span class="stamp">✔ تم التوقيع: ' + s.at + '</span>' : '';
       const sec = document.querySelector('[data-sec="'+key+'"]');
       sec.classList.add('locked','staff-lock');
       sec.querySelectorAll('[data-k]').forEach(el=>{ el.disabled = true; });
       const b = sec.querySelector('[data-badge]');
-      b.textContent = s ? 'موقّع ✔' : '🔒 للموظف المختص'; b.classList.toggle('signed', !!s);
+      b.textContent = s ? 'موقّع ✔' : '🔒 خاص بالقسم'; b.classList.toggle('signed', !!s);
       return;
     }
 
@@ -412,7 +429,7 @@
         const now = new Date();
         state.sig[key] = { img: cv.toDataURL('image/png'),
           at: now.toLocaleDateString('ar-OM') + ' ' + now.toLocaleTimeString('ar-OM',{hour:'2-digit',minute:'2-digit'}) };
-        persist(); renderSigned(); toast('تم اعتماد توقيع ' + SECTIONS[key] + ' — احفظ نسخة وأرسلها للتالي');
+        persist(); renderSigned(); toast('تم اعتماد توقيع ' + SECTIONS[key] + ' — بعدها اضغط «إرسال»');
       };
     }
     state.sig[key] ? renderSigned() : renderPad();
@@ -464,7 +481,7 @@
   async function smallSig(src){
     try{
       const img = await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=src; });
-      const k = Math.min(1, 320/img.width), c = document.createElement('canvas');
+      const k = Math.min(1, 240/img.width), c = document.createElement('canvas');
       c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
       c.getContext('2d').drawImage(img,0,0,c.width,c.height); return c.toDataURL('image/png');
     }catch(e){ return src; }
@@ -481,7 +498,7 @@
     const n = (state.att||[]).length;
     return 'طلب عقد إيجار — ' + (state.v.applicant || '') + (state.v.waqf ? ' (وقف ' + state.v.waqf + ')' : '')
       + (n ? '\nالمرفقات: ' + n + ' (مرسلة كصور في المحادثة)' : '')
-      + '\n(افتح استمارة عقد الإيجار ← استيراد رسالة وكيل ← الصق هذه الرسالة)\n' + tag + code;
+      + '\n(افتح رابط الاستمارة ← دخول قسم ← استيراد رسالة ← الصق هذه الرسالة)\n' + tag + code;
   }
   async function readMessage(text){
     const m = /#WAQF1(z?):([A-Za-z0-9+\/=\s]+)/.exec(text||''); if (!m) throw new Error('no code');
@@ -536,33 +553,50 @@
     };
     document.body.appendChild(bg);
   };
-  document.getElementById('btnSave').onclick = ()=>{
+  document.getElementById('btnSave').onclick = ()=>{ // حفظ ملف كامل مع المرفقات
     persist();
     const who = (state.v.applicant || 'استمارة').trim().replace(/[\\/:*?"<>|]/g,'').slice(0,40);
     const signed = Object.keys(SECTIONS).filter(k=>state.sig[k]).length;
     deliver(buildHtml(state), 'عقد_إيجار_' + who + '_' + signed + 'من5.html');
   };
-  document.getElementById('btnBlank').onclick = ()=>{
-    deliver(buildHtml({ v:{}, sig:{}, att:[], pinHash: state.pinHash }), 'استمارة_عقد_إيجار_للوكلاء.html');
-  };
   document.getElementById('btnStaff').onclick = async ()=>{
-    if (isStaff){ try{ localStorage.removeItem(STAFF_KEY); }catch(e){} try{ sessionStorage.removeItem(STAFF_KEY); }catch(e){}
-      isStaff = false; applyMode(); toast('تم الخروج من وضع الموظف'); return; }
-    const p = await uiPrompt('أدخل رمز الموظف:', {password:true, numeric:true}); if (p == null) return;
-    if (hashPin(p.trim()) !== state.pinHash){ uiAlert('الرمز غير صحيح'); return; }
-    try{ localStorage.setItem(STAFF_KEY, state.pinHash); }catch(e){}
-    try{ sessionStorage.setItem(STAFF_KEY, state.pinHash); }catch(e){}
-    isStaff = true; applyMode(); toast('🔓 تم الدخول — كل الأقسام متاحة');
+    if (role){ try{ localStorage.removeItem(ROLE_KEY); }catch(e){} try{ sessionStorage.removeItem(ROLE_KEY); }catch(e){}
+      role = null; applyMode(); toast('تم الخروج'); return; }
+    const p = await uiPrompt('أدخل رمز القسم:', {password:true, numeric:true}); if (p == null) return;
+    const hsh = hashPin(p.trim()), r = Object.keys(DEPTS).find(k=>DEPTS[k].pin === hsh);
+    if (!r){ uiAlert('الرمز غير صحيح'); return; }
+    try{ localStorage.setItem(ROLE_KEY, r + ':' + hsh); }catch(e){}
+    try{ sessionStorage.setItem(ROLE_KEY, r + ':' + hsh); }catch(e){}
+    role = r; applyMode(); toast('🔓 أهلاً — ' + DEPTS[r].name);
+    const sec = document.querySelector('[data-sec="'+r+'"]'); if (sec) sec.scrollIntoView({behavior:'smooth', block:'start'});
   };
-  document.getElementById('btnPin').onclick = async ()=>{
-    const p1 = await uiPrompt('الرمز الجديد (4 أرقام أو أكثر):', {numeric:true}); if (p1 == null) return;
-    if (p1.trim().length < 4){ uiAlert('الرمز قصير'); return; }
-    const p2 = await uiPrompt('أعد كتابة الرمز الجديد:', {numeric:true}); if (p2 == null) return;
-    if (p1.trim() !== p2.trim()){ uiAlert('الرمزان غير متطابقين'); return; }
-    state.pinHash = hashPin(p1.trim()); persist();
-    try{ localStorage.setItem(STAFF_KEY, state.pinHash); }catch(e){}
-    try{ sessionStorage.setItem(STAFF_KEY, state.pinHash); }catch(e){}
-    uiAlert('تم تغيير الرمز. اضغط «نسخة فارغة للوكلاء» وأرسل النسخة الجديدة؛ النسخ القديمة تبقى على الرمز القديم.');
+
+  // ---------- الإرسال المباشر للقسم التالي عبر واتساب ----------
+  document.getElementById('btnSend').onclick = ()=>{
+    persist();
+    const nx = NEXT[role || 'agent']; if (!nx) return;
+    const d = DEPTS[nx], phone = (d.phone || '').replace(/\D/g,'');
+    const n = (state.att||[]).length;
+    const bg = document.createElement('div'); bg.className = 'modal-bg';
+    bg.innerHTML = '<div class="modal"><h3>إرسال إلى ' + esc(d.name) + '</h3>'
+      + '<div data-a="wait">جاري التجهيز...</div>'
+      + '<div data-a="ready" hidden>'
+      + '<div style="text-align:right">1️⃣ اضغط الزر، ستفتح محادثة ' + esc(d.name) + ' في واتساب والرسالة جاهزة — اضغط <b>إرسال</b>.</div>'
+      + '<a class="btn" data-a="go" target="_blank" rel="noopener">💬 فتح المحادثة وإرسال</a>'
+      + (n ? '<div style="text-align:right;margin-top:6px">2️⃣ بعدها أرسل <b>صور المستندات (' + n + ')</b> في نفس المحادثة.</div>' : '')
+      + '<div class="note">إذا لم تفتح المحادثة: <button class="btn ghost small" type="button" data-a="copy">📋 نسخ الرسالة</button> والصقها في المحادثة.'
+      + '<textarea readonly></textarea></div></div>'
+      + '<button class="btn ghost" type="button" data-a="close">إغلاق</button></div>';
+    bg.querySelector('[data-a=close]').onclick = ()=>bg.remove();
+    document.body.appendChild(bg);
+    makeMessage().then(msg=>{
+      const ta = bg.querySelector('textarea'); ta.value = msg;
+      const go = bg.querySelector('[data-a=go]');
+      go.href = phone ? ('https://wa.me/' + phone + '?text=' + encodeURIComponent(msg)) : ('https://wa.me/?text=' + encodeURIComponent(msg));
+      if (!phone) go.textContent = '💬 فتح واتساب واختيار المحادثة';
+      bg.querySelector('[data-a=copy]').onclick = ()=>copyText(msg, ta).then(ok=>toast(ok ? 'تم النسخ' : 'حدّد النص وانسخه يدوياً'));
+      bg.querySelector('[data-a=wait]').hidden = true; bg.querySelector('[data-a=ready]').hidden = false;
+    });
   };
 
   document.getElementById('btnPrint').onclick = ()=>window.print();
@@ -587,9 +621,6 @@
       if (filled && !(await uiConfirm('سيتم استبدال الاستمارة المفتوحة الآن بالملف «' + f.name + '». متابعة؟', 'فتح'))) return;
       state = Object.assign({v:{}, sig:{}, att:[], stamp:null}, d);
       if (!state.id) state.id = 'f' + Date.now().toString(36);
-      if (!state.pinHash) state.pinHash = DEFAULT_PIN_HASH;
-      try{ isStaff = (localStorage.getItem(STAFF_KEY) === state.pinHash); }catch(err){}
-      try{ if (!isStaff) isStaff = (sessionStorage.getItem(STAFF_KEY) === state.pinHash); }catch(err){}
       persist(); fillFields(); applyMode(); renderAtt(); renderStamp(); renderProgress();
       window.scrollTo({top:0}); toast('تم فتح الملف ✔');
     }catch(err){ uiAlert('هذا الملف ليس استمارة عقد إيجار محفوظة.'); }
