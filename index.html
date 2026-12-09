@@ -629,7 +629,7 @@
         if (d.stamp && !target.stamp) target.stamp = d.stamp;
         loadState(target); persist();
         toast('تم فتح الطلب ' + (target.rid || '') + ' ✔');
-        if (!role) setTimeout(()=>uiAlert('تم فتح الطلب ' + (target.rid || '') + '. اضغط «🔒 دخول قسم» واكتب رمز قسمك لتعبئة قسمك.'), 400);
+        if (!role) setTimeout(()=>uiAlert('تم فتح الطلب ' + (target.rid || '') + '. افتح القائمة ☰ واضغط «🔒 دخول قسم» واكتب رمز قسمك.'), 400);
   }
   // القائمة
   const menu = document.getElementById('menu');
