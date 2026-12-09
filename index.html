@@ -225,7 +225,7 @@
     <button class="mi" id="btnPdf">📄 حفظ PDF</button>
     <button class="mi awqaf-only" id="btnArchive">📁 الأرشيف</button>
     <button class="mi danger" id="btnReset">🗑️ مسح الاستمارة</button>
-    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 10 — 9/12</div>
+    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 11 — 9/12</div>
   </div>
 </div>
 <div class="progress" id="progress"></div>
@@ -631,22 +631,70 @@
       c.getContext('2d').drawImage(img,0,0,c.width,c.height); return c.toDataURL('image/png');
     }catch(e){ return src; }
   }
-  async function makeMessage(){
-    const sig = {};
-    for (const k of Object.keys(state.sig||{})) sig[k] = { at: state.sig[k].at, img: await smallSig(state.sig[k].img) };
+  // ---------- رابط مختصر (الإصدار 2): التوقيع يُرسل كنقاط سوداء/بيضاء مضغوطة بدل صورة كاملة ----------
+  const SIG_W = 240, INK = [11,45,107];
+  function loadImg(src){ return new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=src; }); }
+  async function sigBits(src){
+    const img = await loadImg(src), w = SIG_W, h = Math.max(1, Math.min(120, Math.round(img.height * w / img.width)));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+    const a = g.getImageData(0, 0, w, h).data, bits = new Uint8Array(Math.ceil(w * h / 8));
+    for (let i = 0; i < w * h; i++) if (a[i*4+3] > 60) bits[i >> 3] |= 128 >> (i & 7);
+    return { w, h, bits };
+  }
+  function bitsToImg(w, h, bits){
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), im = g.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) if (bits[i >> 3] & (128 >> (i & 7))){ im.data[i*4]=INK[0]; im.data[i*4+1]=INK[1]; im.data[i*4+2]=INK[2]; im.data[i*4+3]=255; }
+    g.putImageData(im, 0, 0);
+    const big = document.createElement('canvas'); big.width = w * 2; big.height = h * 2; const bg = big.getContext('2d');
+    bg.imageSmoothingEnabled = true; bg.imageSmoothingQuality = 'high'; bg.drawImage(c, 0, 0, w * 2, h * 2);
+    return big.toDataURL('image/png');
+  }
+  async function packV2(){
     ensureRid();
-    const pack = { rid: state.rid, v: state.v, sig };
-    if (state.stamp && state.stamp.img && state.stamp.img.length < 40000) pack.stamp = state.stamp;
-    const bytes = new TextEncoder().encode(JSON.stringify(pack));
-    let code, tag = MSG_TAG + ':';
-    try{ if (window.CompressionStream){ code = b64FromBytes(await pipe(bytes, CompressionStream)); tag = MSG_TAG + 'z:'; } }catch(e){}
-    if (!code) code = b64FromBytes(bytes);
+    const v = {}; Object.keys(state.v || {}).forEach(k=>{ if (state.v[k] !== '' && state.v[k] != null) v[k] = state.v[k]; });
+    const head = { rid: state.rid, v, s: {} }, parts = [];
+    let off = 0;
+    for (const k of Object.keys(state.sig || {})){
+      const b = await sigBits(state.sig[k].img); head.s[k] = [state.sig[k].at, b.w, b.h, b.bits.length]; parts.push(b.bits); off += b.bits.length; }
+    if (state.stamp) head.st = state.stamp.at;
+    const js = new TextEncoder().encode(JSON.stringify(head)), out = new Uint8Array(4 + js.length + off);
+    new DataView(out.buffer).setUint32(0, js.length); out.set(js, 4);
+    let p = 4 + js.length; parts.forEach(b=>{ out.set(b, p); p += b.length; });
+    return b64FromBytes(await pipe(out, CompressionStream)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  }
+  async function unpackV2(code){
+    let b = code.replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/'); while (b.length % 4) b += '=';
+    const raw = await pipe(bytesFromB64(b), DecompressionStream), n = new DataView(raw.buffer).getUint32(0);
+    const head = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + n)));
+    const d = { rid: head.rid, v: head.v || {}, sig: {} }; let p = 4 + n;
+    for (const k of Object.keys(head.s || {})){ const [at, w, h, len] = head.s[k]; d.sig[k] = { at, img: bitsToImg(w, h, raw.subarray(p, p + len)) }; p += len; }
+    if (head.st){ const ds = String(head.st).split(' ')[0]; let saved = null; try{ saved = localStorage.getItem(STAMP_KEY); }catch(e){}
+      d.stamp = { at: head.st, img: saved || genStamp(ds) }; }
+    return d;
+  }
+  async function makeMessage(){
+    let code = null, tag = '#WAQF2:';
+    try{ if (window.CompressionStream && window.DecompressionStream) code = await packV2(); }catch(e){ code = null; }
+    if (!code){
+      const sig = {};
+      for (const k of Object.keys(state.sig||{})) sig[k] = { at: state.sig[k].at, img: await smallSig(state.sig[k].img) };
+      ensureRid();
+      const pack = { rid: state.rid, v: state.v, sig };
+      if (state.stamp && state.stamp.img && state.stamp.img.length < 40000) pack.stamp = state.stamp;
+      const bytes = new TextEncoder().encode(JSON.stringify(pack));
+      let code1, tag1 = MSG_TAG + ':';
+      try{ if (window.CompressionStream){ code1 = b64FromBytes(await pipe(bytes, CompressionStream)); tag1 = MSG_TAG + 'z:'; } }catch(e){}
+      if (!code1) code1 = b64FromBytes(bytes);
+      code1 = code1.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+      tag = tag1; code = code1;
+    }
     const n = (state.att||[]).length;
     return 'طلب عقد إيجار رقم ' + state.rid + ' — ' + (state.v.applicant || '') + (state.v.waqf ? ' (وقف ' + state.v.waqf + ')' : '')
       + (n ? '\nالمرفقات: ' + n + ' صور — مرسلة بعد هذه الرسالة (رقم الطلب ' + state.rid + ')' : '')
-      + '\n\nاضغط الرابط لفتح الطلب:\n' + pageBase() + tag + code.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+      + '\n\nاضغط الرابط لفتح الطلب:\n' + pageBase() + tag + code;
   }
   async function readMessage(text){
+    const m2 = /#WAQF2:([A-Za-z0-9_\-\s]+)/.exec(text||''); if (m2) return unpackV2(m2[1]);
     const m = /#WAQF1(z?):([A-Za-z0-9+\/=_\-\s]+)/.exec(text||''); if (!m) throw new Error('no code');
     let b = m[2].replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/'); while (b.length % 4) b += '=';
     let bytes = bytesFromB64(b);
@@ -695,7 +743,7 @@
         if (d.stamp && !target.stamp) target.stamp = d.stamp;
         loadState(target); persist();
         toast('تم فتح الطلب ' + (target.rid || '') + ' ✔');
-        if (!role) setTimeout(()=>uiAlert('تم فتح الطلب ' + (target.rid || '') + '. افتح القائمة ☰ واضغط «🔒 دخول قسم» واكتب كلمة مرور قسمك.'), 400);
+        if (!role) setTimeout(()=>uiAlert('تم فتح الطلب \u2066' + (target.rid || '') + '\u2069. افتح القائمة ☰ واضغط «🔒 دخول قسم» واكتب كلمة مرور قسمك.'), 400);
   }
   // القائمة
   const menu = document.getElementById('menu');
@@ -708,7 +756,7 @@
   try{ const s = sessionStorage.getItem('waqf-sent'); if (s) showSent(s); }catch(e){}
   document.getElementById('sentClose').onclick = ()=>{ showSent(''); try{ sessionStorage.removeItem('waqf-sent'); }catch(e){} };
   function importFromHash(){
-    if (location.hash.indexOf(MSG_TAG) !== 0) return;
+    if (!/^#WAQF[12]/.test(location.hash)) return;
     const hashText = decodeURIComponent(location.hash);
     try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
     setTimeout(()=>{ readMessage(hashText).then(importData).catch(()=>uiAlert('الرابط ناقص أو تالف — اطلب من المرسل إعادة الإرسال.')); }, 50);
