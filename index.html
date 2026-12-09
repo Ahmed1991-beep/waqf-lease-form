@@ -80,6 +80,9 @@
   .att .del{border:none;background:none;color:#b00;cursor:pointer;font-size:12px}
   .att-empty{color:#aaa;font-family:Tahoma,sans-serif;font-size:13px;padding:10px;text-align:center;border:1px dashed #ddd;border-radius:6px}
   #printAtt{display:none}
+  .rid{font-family:Tahoma,sans-serif;font-size:13px;color:#333;margin-inline-start:auto;margin-inline-end:10px}
+  .rid b{color:var(--maroon);letter-spacing:1px;direction:ltr;unicode-bidi:isolate;display:inline-block}
+  select#reqList{font-family:Tahoma,sans-serif;font-size:14px;padding:6px 8px}
   body.agent-mode .staff-only, body:not(.role-director) .stamp-ctl{display:none!important}
   .staff-lock .sig-area{background:#f6f2ee}
   .staff-lock .sig-area .ph{color:#9a8f86}
@@ -128,7 +131,9 @@
     .att-list{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0}
     .att{border:none;padding:0;font-size:10.5px;background:none}
     .att .nm::before{content:"▪ "}
-    #printAtt{display:block}
+    #printAtt{display:none!important}
+    .staff-lock .sig-area{background:#fff}
+    input.empty{color:transparent!important}
     #printAtt .pa{break-before:page;text-align:center;font-family:Tahoma,sans-serif;font-size:12px}
     #printAtt .pa img{max-width:100%;max-height:270mm;object-fit:contain}
   }
@@ -142,6 +147,7 @@
   <button class="btn ghost" id="btnPrint">🖨️ طباعة / PDF</button>
   <button class="btn ghost" id="btnStaff">🔒 دخول قسم</button>
   <button class="btn ghost staff-only" id="btnImport">📥 استيراد رسالة</button>
+  <select class="btn ghost staff-only" id="reqList" style="max-width:220px"></select>
   <label class="btn ghost staff-only" id="btnOpen">📂 فتح ملف<input type="file" id="openFile" accept=".html,.htm,text/html" hidden></label>
   <button class="btn ghost" id="btnReset">مسح الاستمارة</button>
   <span class="hint" id="modeHint"></span>
@@ -155,7 +161,7 @@
  
   <!-- 1. بيانات الوقف -->
   <section class="sec" data-sec="agent">
-    <div class="sec-head"><span class="sec-title">بيانات الوقف</span><span class="badge" data-badge></span></div>
+    <div class="sec-head"><span class="sec-title">بيانات الوقف</span><span class="rid" id="ridBox"></span><span class="badge" data-badge></span></div>
     <div class="to"><span>الفاضل / مدير إدارة الأوقاف والشؤون الدينية بمحافظة البريمي</span><span>المحترم</span></div>
     <div style="padding-inline-start:40px">السلام عليكم ورحمة الله وبركاته ،،،</div>
     <div class="row"><div class="fld full"><label class="lbl">أتقدم أنا :</label><input type="text" data-k="applicant"></div></div>
@@ -301,9 +307,10 @@
     state.id = tmp || ('f' + Date.now().toString(36) + Math.random().toString(36).slice(2,6));
     try{ sessionStorage.setItem('waqf-tmp-id', state.id); }catch(e){}
   }
-  const LS = 'waqf-lease-form:' + state.id;
+  const KEY = ()=>'waqf-lease-form:' + state.id;
+  const IDX = 'waqf-lease-form:index';
   try{
-    const ls = JSON.parse(localStorage.getItem(LS) || 'null');
+    const ls = JSON.parse(localStorage.getItem(KEY()) || 'null');
     if (ls && (ls.savedAt||0) > (state.savedAt||0)) state = ls;
   }catch(e){}
   const ROLE_KEY = 'waqf-lease-form:role';
@@ -360,13 +367,14 @@
     fields.forEach(el=>{
       const val = state.v[el.dataset.k];
       if (el.type === 'radio') el.checked = (val === el.value);
-      else el.value = (val != null ? val : '');
+      else { el.value = (val != null ? val : ''); el.classList.toggle('empty', !el.value); }
     });
   }
   fillFields();
   fields.forEach(el=>{
     const k = el.dataset.k;
     el.addEventListener(el.type==='radio' ? 'change' : 'input', ()=>{
+      if (el.type !== 'radio') el.classList.toggle('empty', !el.value);
       state.v[k] = el.value; persist();
     });
   });
@@ -436,6 +444,7 @@
     state.sig[key] ? renderSigned() : renderPad();
   }); }
   applyMode();
+  setTimeout(()=>{ renderRid(); renderReqList(); document.getElementById('reqList').onchange = e=>{ const v = e.target.value; if (v) switchTo(v); }; }, 0);
 
   function lockSection(key, locked){
     const sec = document.querySelector('[data-sec="'+key+'"]');
@@ -452,9 +461,49 @@
       '<span class="chip '+(state.sig[k]?'done':'')+'">'+(state.sig[k]?'✔ ':'')+SECTIONS[k]+'</span>').join('<span style="color:#aaa">←</span>');
   }
 
+  function newRid(){
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', d = new Date();
+    let s = ''; for (let i = 0; i < 4; i++) s += A[Math.floor(Math.random()*A.length)];
+    return String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0') + '-' + s;
+  }
+  function ensureRid(){ if (!state.rid){ state.rid = newRid(); persist(); renderRid(); } return state.rid; }
+  function renderRid(){ const b = document.getElementById('ridBox'); b.innerHTML = state.rid ? 'رقم الطلب: <b></b>' : ''; if (state.rid) b.querySelector('b').textContent = state.rid; }
+  function readIndex(){ try{ return JSON.parse(localStorage.getItem(IDX) || '[]'); }catch(e){ return []; } }
+  function writeIndex(list){ try{ localStorage.setItem(IDX, JSON.stringify(list.slice(0,60))); }catch(e){} }
+  function updateIndex(){
+    const has = state.rid || Object.keys(state.v||{}).some(k=>state.v[k]);
+    if (!has) return;
+    const list = readIndex().filter(x=>x.id !== state.id);
+    list.unshift({ id: state.id, rid: state.rid || '', name: state.v.applicant || '', n: Object.keys(state.sig||{}).length, at: Date.now() });
+    writeIndex(list); renderReqList();
+  }
+  function renderReqList(){
+    const sel = document.getElementById('reqList'); if (!sel) return;
+    const list = readIndex();
+    sel.innerHTML = '';
+    const o0 = document.createElement('option'); o0.value = ''; o0.textContent = '📋 الطلبات (' + list.length + ')'; sel.appendChild(o0);
+    list.forEach(x=>{ const o = document.createElement('option'); o.value = x.id;
+      o.textContent = (x.id === state.id ? '▶ ' : '') + (x.rid || '—') + ' · ' + (x.name || 'بدون اسم') + ' · ' + x.n + '/5'; sel.appendChild(o); });
+    const on = document.createElement('option'); on.value = '__new'; on.textContent = '➕ استمارة جديدة فارغة'; sel.appendChild(on);
+    sel.value = '';
+  }
+  function loadState(st){
+    state = Object.assign({v:{}, sig:{}, att:[], stamp:null}, st);
+    try{ sessionStorage.setItem('waqf-tmp-id', state.id); }catch(e){}
+    fillFields(); applyMode(); renderAtt(); renderStamp(); renderProgress(); renderRid(); renderReqList();
+    window.scrollTo({top:0});
+  }
+  function switchTo(id){
+    persist();
+    if (id === '__new'){ loadState({ id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2,6) }); toast('استمارة جديدة'); return; }
+    let st = null; try{ st = JSON.parse(localStorage.getItem('waqf-lease-form:' + id) || 'null'); }catch(e){}
+    if (!st){ uiAlert('هذا الطلب غير محفوظ على هذا الجهاز'); return; }
+    loadState(st); toast('تم فتح الطلب ' + (st.rid || ''));
+  }
   function persist(){
     state.savedAt = Date.now();
-    try{ localStorage.setItem(LS, JSON.stringify(state)); }catch(e){ if(e && /quota/i.test(e.name + ' ' + e.message) && !persist.warned){ persist.warned=1; toast('المرفقات كبيرة — اضغط «حفظ نسخة» حتى لا تضيع'); } }
+    setTimeout(updateIndex, 0);
+    try{ localStorage.setItem(KEY(), JSON.stringify(state)); }catch(e){ if(e && /quota/i.test(e.name + ' ' + e.message) && !persist.warned){ persist.warned=1; toast('المرفقات كبيرة — اضغط «حفظ نسخة» حتى لا تضيع'); } }
   }
 
   // ---------- الحفظ والإرسال ----------
@@ -490,15 +539,16 @@
   async function makeMessage(){
     const sig = {};
     for (const k of Object.keys(state.sig||{})) sig[k] = { at: state.sig[k].at, img: await smallSig(state.sig[k].img) };
-    const pack = { v: state.v, sig };
+    ensureRid();
+    const pack = { rid: state.rid, v: state.v, sig };
     if (state.stamp && state.stamp.img && state.stamp.img.length < 40000) pack.stamp = state.stamp;
     const bytes = new TextEncoder().encode(JSON.stringify(pack));
     let code, tag = MSG_TAG + ':';
     try{ if (window.CompressionStream){ code = b64FromBytes(await pipe(bytes, CompressionStream)); tag = MSG_TAG + 'z:'; } }catch(e){}
     if (!code) code = b64FromBytes(bytes);
     const n = (state.att||[]).length;
-    return 'طلب عقد إيجار — ' + (state.v.applicant || '') + (state.v.waqf ? ' (وقف ' + state.v.waqf + ')' : '')
-      + (n ? '\nالمرفقات: ' + n + ' (مرسلة كصور في المحادثة)' : '')
+    return 'طلب عقد إيجار رقم ' + state.rid + ' — ' + (state.v.applicant || '') + (state.v.waqf ? ' (وقف ' + state.v.waqf + ')' : '')
+      + (n ? '\nالمرفقات: ' + n + ' صور — مرسلة بعد هذه الرسالة (رقم الطلب ' + state.rid + ')' : '')
       + '\n(افتح رابط الاستمارة ← دخول قسم ← استيراد رسالة ← الصق هذه الرسالة)\n' + tag + code;
   }
   async function readMessage(text){
@@ -539,26 +589,35 @@
     bg.innerHTML = '<div class="modal"><h3>استيراد رسالة</h3><div>الصق الرسالة كاملة هنا (من الوكيل أو من قسم آخر):</div>'
       + '<textarea style="height:140px"></textarea>'
       + '<button class="btn" type="button" data-a="ok">استيراد</button><button class="btn ghost" type="button" data-a="close">إلغاء</button>'
-      + '<div class="note">تُضاف بيانات الوكيل وتوقيعه إلى هذه الاستمارة. المرفقات أضفها من صور المحادثة عبر «إرفاق ملفات»، ثم «حفظ وإرسال».</div></div>';
+      + '<div class="note">كل رسالة تُفتح كطلب منفصل حسب رقم الطلب، وتجد طلباتك في «📋 الطلبات». المرفقات أضفها من صور المحادثة عبر «إرفاق ملفات»، ثم «حفظ وإرسال».</div></div>';
     bg.querySelector('[data-a=close]').onclick = ()=>bg.remove();
     bg.querySelector('[data-a=ok]').onclick = async ()=>{
       try{
         const d = await readMessage(bg.querySelector('textarea').value);
-        const filled = Object.keys(state.v).some(k=>state.v[k]);
-        if (filled && !(await uiConfirm('الاستمارة الحالية فيها بيانات. استبدال بيانات الوكيل بما في الرسالة؟'))) return;
-        Object.assign(state.v, d.v || {});
-        Object.keys(d.sig || {}).forEach(k=>{ if (!state.sig[k]) state.sig[k] = d.sig[k]; });
-        if (d.stamp && !state.stamp){ state.stamp = d.stamp; renderStamp(); }
-        persist(); bg.remove(); fillFields(); renderSigs(); renderProgress(); toast('تم استيراد بيانات الوكيل ✔');
+        // كل رقم طلب يُفتح كطلب منفصل؛ إن كان الطلب موجوداً على هذا الجهاز تُضاف إليه التواقيع الجديدة
+        persist();
+        let target = null;
+        if (d.rid){
+          if (state.rid === d.rid) target = state;
+          else { const hit = readIndex().find(x=>x.rid === d.rid);
+            if (hit){ try{ target = JSON.parse(localStorage.getItem('waqf-lease-form:' + hit.id) || 'null'); }catch(e){} } }
+        }
+        if (!target) target = { id: 'r' + (d.rid || Date.now().toString(36)) + Math.random().toString(36).slice(2,5), rid: d.rid || '', v:{}, sig:{}, att:[], stamp:null };
+        target.v = Object.assign({}, target.v || {}, d.v || {});
+        target.sig = target.sig || {}; Object.keys(d.sig || {}).forEach(k=>{ if (!target.sig[k]) target.sig[k] = d.sig[k]; });
+        if (d.stamp && !target.stamp) target.stamp = d.stamp;
+        bg.remove(); loadState(target); persist();
+        toast('تم فتح الطلب ' + (target.rid || '') + ' ✔');
       }catch(e){ uiAlert('لم أتعرّف على الرسالة. تأكد أنك نسختها كاملة، بما فيها السطر الذي يبدأ بـ #WAQF1'); }
     };
     document.body.appendChild(bg);
   };
   document.getElementById('btnSave').onclick = ()=>{ // حفظ ملف كامل مع المرفقات
     persist();
+    ensureRid();
     const who = (state.v.applicant || 'استمارة').trim().replace(/[\\/:*?"<>|]/g,'').slice(0,40);
     const signed = Object.keys(SECTIONS).filter(k=>state.sig[k]).length;
-    deliver(buildHtml(state), 'عقد_إيجار_' + who + '_' + signed + 'من5.html');
+    deliver(buildHtml(state), 'طلب_' + state.rid + '_' + who + '_' + signed + 'من5.html');
   };
   document.getElementById('btnStaff').onclick = async ()=>{
     if (role){ try{ localStorage.removeItem(ROLE_KEY); }catch(e){} try{ sessionStorage.removeItem(ROLE_KEY); }catch(e){}
@@ -633,8 +692,7 @@
       if (filled && !(await uiConfirm('سيتم استبدال الاستمارة المفتوحة الآن بالملف «' + f.name + '». متابعة؟', 'فتح'))) return;
       state = Object.assign({v:{}, sig:{}, att:[], stamp:null}, d);
       if (!state.id) state.id = 'f' + Date.now().toString(36);
-      persist(); fillFields(); applyMode(); renderAtt(); renderStamp(); renderProgress();
-      window.scrollTo({top:0}); toast('تم فتح الملف ✔');
+      loadState(state); persist(); toast('تم فتح الملف ✔');
     }catch(err){ uiAlert('هذا الملف ليس استمارة عقد إيجار محفوظة.'); }
   };
 
@@ -724,7 +782,7 @@
     const now = new Date(), d = now.toLocaleDateString('ar-OM');
     let saved = null; try{ saved = localStorage.getItem(STAMP_KEY); }catch(e){}
     state.stamp = { img: saved || genStamp(d), at: d + ' ' + now.toLocaleTimeString('ar-OM',{hour:'2-digit',minute:'2-digit'}) };
-    if (!state.v.doneDate){ const iso = now.toISOString().slice(0,10); state.v.doneDate = iso; const dd=document.querySelector('[data-k=doneDate]'); if(dd) dd.value = iso; }
+    if (!state.v.doneDate){ const iso = now.toISOString().slice(0,10); state.v.doneDate = iso; const dd=document.querySelector('[data-k=doneDate]'); if(dd){ dd.value = iso; dd.classList.remove('empty'); } }
     persist(); renderStamp(); toast('تم وضع الختم');
   };
   document.getElementById('btnUnstamp').onclick = async ()=>{ if(await uiConfirm('إزالة الختم؟','إزالة')){ state.stamp = null; persist(); renderStamp(); } };
