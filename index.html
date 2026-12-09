@@ -593,10 +593,19 @@
     makeMessage().then(msg=>{
       const ta = bg.querySelector('textarea'); ta.value = msg;
       const list = bg.querySelector('[data-a=list]'), enc = encodeURIComponent(msg);
-      const addLink = (label, url, ghost)=>{ const a = document.createElement('a'); a.className = 'btn' + (ghost ? ' ghost' : '');
-        a.target = '_blank'; a.rel = 'noopener'; a.href = url; a.textContent = label; list.appendChild(a); };
-      people.forEach(x=>addLink('💬 ' + x.name, 'https://wa.me/' + String(x.phone).replace(/\D/g,'') + '?text=' + enc));
-      addLink(people.length ? '👥 محادثة أخرى أو مجموعة القسم' : '💬 فتح واتساب واختيار المحادثة', 'https://wa.me/?text=' + enc, people.length > 0);
+      // يفتح تطبيق واتساب مباشرة (whatsapp://)، وإن لم يفتح خلال ثانيتين يجرّب رابط wa.me
+      const addLink = (label, phone, ghost)=>{
+        const ph = String(phone || '').replace(/\D/g,'');
+        const app = 'whatsapp://send?' + (ph ? 'phone=' + ph + '&' : '') + 'text=' + enc;
+        const web = 'https://wa.me/' + ph + '?text=' + enc;
+        const a = document.createElement('a'); a.className = 'btn' + (ghost ? ' ghost' : ''); a.href = app; a.textContent = label;
+        a.onclick = e=>{ e.preventDefault(); copyText(msg, bg.querySelector('textarea'));
+          const t = setTimeout(()=>{ if (!document.hidden) location.href = web; }, 2000);
+          document.addEventListener('visibilitychange', ()=>clearTimeout(t), {once:true});
+          location.href = app; };
+        list.appendChild(a); };
+      people.forEach(x=>addLink('💬 ' + x.name, x.phone));
+      addLink(people.length ? '👥 محادثة أخرى أو مجموعة القسم' : '💬 فتح واتساب واختيار المحادثة', '', people.length > 0);
       bg.querySelector('[data-a=copy]').onclick = ()=>copyText(msg, ta).then(ok=>toast(ok ? 'تم النسخ' : 'حدّد النص وانسخه يدوياً'));
       bg.querySelector('[data-a=wait]').hidden = true; bg.querySelector('[data-a=ready]').hidden = false;
     });
