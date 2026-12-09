@@ -216,7 +216,7 @@
     <button class="mi" id="btnPrint">🖨️ طباعة / PDF</button>
     <button class="mi awqaf-only" id="btnArchive">📁 الأرشيف</button>
     <button class="mi danger" id="btnReset">🗑️ مسح الاستمارة</button>
-    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 7 — 9/12</div>
+    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 8 — 9/12</div>
   </div>
 </div>
 <div class="progress" id="progress"></div>
@@ -749,6 +749,8 @@
   document.getElementById('btnSend').onclick = async ()=>{
     persist();
     const nx = isFinal() ? null : NEXT[role || 'agent']; if (!nx){ archiveCurrent(); return; }
+    const me = role || 'agent';
+    if (!(state.sig && state.sig[me])){ uiAlert('لا يمكن الإرسال قبل التوقيع. وقّع في خانة ' + (SECTIONS[me] || 'التوقيع') + ' واضغط «اعتماد التوقيع» أولاً.'); return; }
     const d = DEPTS[nx], people = (d.people || []).filter(x=>x && x.phone);
     let msg = (MC.k && MC.k === msgKey()) ? MC.msg : null;
     if (!msg){ toast('جاري التجهيز...'); msg = await makeMessage(); MC = { k: msgKey(), msg }; }
