@@ -207,7 +207,7 @@
     <button class="mi" id="btnSave">💾 حفظ ملف</button>
     <button class="mi" id="btnPrint">🖨️ طباعة / PDF</button>
     <button class="mi danger" id="btnReset">🗑️ مسح الاستمارة</button>
-    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 3 — 9/12</div>
+    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 4 — 9/12</div>
   </div>
 </div>
 <div class="progress" id="progress"></div>
@@ -343,14 +343,18 @@
     for(let i=0;i<s.length;i++){ const c=s.charCodeAt(i); h1=Math.imul(h1^c,2654435761); h2=Math.imul(h2^c,1597334677); }
     h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909); h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
     return (h2>>>0).toString(16)+(h1>>>0).toString(16); }
+  // توحيد كلمة المرور: بلا مسافات أو تشكيل، أ/إ/آ=ا، ة=ه، ى=ي، أرقام عربية=لاتينية، حروف صغيرة
+  function normPass(p){ return String(p || '').toLowerCase()
+    .replace(/[\u064B-\u0652\u0640\s]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .replace(/[٠-٩]/g, d=>String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, d=>String(d.charCodeAt(0) - 0x6F0)); }
   // ===================== الإعدادات =====================
-  // pin: بصمة رمز القسم (الرمز نفسه غير محفوظ هنا)
+  // pin: بصمة كلمة مرور القسم (الكلمة نفسها غير محفوظة هنا)
   // people: موظفو القسم الذين تُرسل لهم الطلبات — مثال: [{name:'أحمد', phone:'96891234567'}, {name:'سالم', phone:'96899876543'}]
   const DEPTS = {
-    awqaf:    { name:'قسم الأوقاف',                 pin:'f8cf9510b8ab4170', people:[{name:'رقم التجربة', phone:'96894442263'}] },
-    finance:  { name:'قسم الشؤون الإدارية والمالية', pin:'1ec7e8cdec97cf40', people:[{name:'رقم التجربة', phone:'96894442263'}] },
-    legal:    { name:'الباحث القانوني',             pin:'2cb747d71b327b80', people:[{name:'رقم التجربة', phone:'96894442263'}] },
-    director: { name:'الإدارة',                    pin:'1d5fe95b7fac3f2c', people:[{name:'رقم التجربة', phone:'96894442263'}] }
+    awqaf:    { name:'قسم الأوقاف',                 pin:'495156d2673a17d8', people:[{name:'رقم التجربة', phone:'96894442263'}] },
+    finance:  { name:'قسم الشؤون الإدارية والمالية', pin:'4014fdb63be9f172', people:[{name:'رقم التجربة', phone:'96894442263'}] },
+    legal:    { name:'الباحث القانوني',             pin:'2a795f88e694595a', people:[{name:'رقم التجربة', phone:'96894442263'}] },
+    director: { name:'الإدارة',                    pin:'2377121abe07ff17', people:[{name:'رقم التجربة', phone:'96894442263'}] }
   };
   const NEXT = { agent:'awqaf', awqaf:'finance', finance:'legal', legal:'director', director:null };
   // ======================================================
@@ -387,7 +391,7 @@
     return new Promise(resolve=>{
       const bg = document.createElement('div'); bg.className = 'modal-bg';
       bg.innerHTML = '<div class="modal"><div class="ui-msg" style="font-size:15px;margin-bottom:10px"></div>'
-        + (opts.input ? '<input class="ui-in" style="width:100%;font:inherit;font-size:20px;text-align:center;padding:8px;border:1px solid #ccc;border-radius:8px;letter-spacing:4px" autocomplete="off">' : '')
+        + (opts.input ? '<input class="ui-in" style="width:100%;font:inherit;font-size:20px;text-align:center;padding:8px;border:1px solid #ccc;border-radius:8px;letter-spacing:1px" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' : '')
         + '<div style="margin-top:12px"><button class="btn" type="button" data-a="ok">' + (opts.ok || 'موافق') + '</button>'
         + (opts.cancel === false ? '' : '<button class="btn ghost" type="button" data-a="no">' + (opts.cancel || 'إلغاء') + '</button>') + '</div></div>';
       bg.querySelector('.ui-msg').textContent = msg;
@@ -671,7 +675,7 @@
         if (d.stamp && !target.stamp) target.stamp = d.stamp;
         loadState(target); persist();
         toast('تم فتح الطلب ' + (target.rid || '') + ' ✔');
-        if (!role) setTimeout(()=>uiAlert('تم فتح الطلب ' + (target.rid || '') + '. افتح القائمة ☰ واضغط «🔒 دخول قسم» واكتب رمز قسمك.'), 400);
+        if (!role) setTimeout(()=>uiAlert('تم فتح الطلب ' + (target.rid || '') + '. افتح القائمة ☰ واضغط «🔒 دخول قسم» واكتب كلمة مرور قسمك.'), 400);
   }
   // القائمة
   const menu = document.getElementById('menu');
@@ -698,9 +702,9 @@
   document.getElementById('btnStaff').onclick = async ()=>{
     if (role){ try{ localStorage.removeItem(ROLE_KEY); }catch(e){} try{ sessionStorage.removeItem(ROLE_KEY); }catch(e){}
       role = null; applyMode(); toast('تم الخروج'); return; }
-    const p = await uiPrompt('أدخل رمز القسم:', {password:true, numeric:true}); if (p == null) return;
-    const hsh = hashPin(p.trim()), r = Object.keys(DEPTS).find(k=>DEPTS[k].pin === hsh);
-    if (!r){ uiAlert('الرمز غير صحيح'); return; }
+    const p = await uiPrompt('أدخل كلمة مرور القسم:', {password:true}); if (p == null) return;
+    const hsh = hashPin(normPass(p)), r = Object.keys(DEPTS).find(k=>DEPTS[k].pin === hsh);
+    if (!r){ uiAlert('كلمة المرور غير صحيحة'); return; }
     try{ localStorage.setItem(ROLE_KEY, r + ':' + hsh); }catch(e){}
     try{ sessionStorage.setItem(ROLE_KEY, r + ':' + hsh); }catch(e){}
     role = r; applyMode(); toast('🔓 أهلاً — ' + DEPTS[r].name);
