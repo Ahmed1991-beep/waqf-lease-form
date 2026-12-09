@@ -159,7 +159,6 @@
   <div class="menu" id="menu" hidden>
     <button class="mi" id="btnStaff">🔒 دخول قسم</button>
     <select class="mi staff-only" id="reqList"></select>
-    <button class="mi staff-only" id="btnImport">📥 استيراد رسالة</button>
     <label class="mi staff-only" id="btnOpen">📂 فتح ملف<input type="file" id="openFile" accept=".html,.htm,text/html" hidden></label>
     <button class="mi" id="btnSave">💾 حفظ ملف</button>
     <button class="mi" id="btnPrint">🖨️ طباعة / PDF</button>
@@ -599,21 +598,6 @@
     bg.querySelector('[data-a=close]').onclick = ()=>bg.remove();
     document.body.appendChild(bg);
   }
-  document.getElementById('btnImport').onclick = ()=>{
-    const bg = document.createElement('div'); bg.className = 'modal-bg';
-    bg.innerHTML = '<div class="modal"><h3>استيراد رسالة</h3><div>الصق الرسالة كاملة هنا (من الوكيل أو من قسم آخر):</div>'
-      + '<textarea style="height:140px"></textarea>'
-      + '<button class="btn" type="button" data-a="ok">استيراد</button><button class="btn ghost" type="button" data-a="close">إلغاء</button>'
-      + '<div class="note">كل رسالة تُفتح كطلب منفصل حسب رقم الطلب، وتجد طلباتك في «📋 الطلبات». المرفقات أضفها من صور المحادثة عبر «إرفاق ملفات»، ثم «حفظ وإرسال».</div></div>';
-    bg.querySelector('[data-a=close]').onclick = ()=>bg.remove();
-    bg.querySelector('[data-a=ok]').onclick = async ()=>{
-      try{
-        const d = await readMessage(bg.querySelector('textarea').value);
-        bg.remove(); importData(d);
-      }catch(e){ uiAlert('لم أتعرّف على الرسالة. تأكد أنك نسختها كاملة، بما فيها الرابط في آخرها.'); }
-    };
-    document.body.appendChild(bg);
-  };
   function importData(d){
         // كل رقم طلب يُفتح كطلب منفصل؛ إن كان الطلب موجوداً على هذا الجهاز تُضاف إليه التواقيع الجديدة
         persist();
