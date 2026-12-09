@@ -103,6 +103,14 @@
   .staff-lock .sig-area .ph{color:#9a8f86}
   .staff-lock input,.staff-lock textarea{background:transparent}
   .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+  body:not(.role-director) .director-only{display:none!important}
+  .modal.arch{max-width:720px;max-height:88vh;overflow:auto;text-align:right}
+  .arch-tools{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+  .arch-tools input{flex:1;min-width:160px;font:inherit;padding:6px 10px;border:1px solid #ccc;border-radius:8px}
+  .arch-item{border:1px solid #e3e3e3;border-radius:8px;padding:8px 10px;margin:6px 0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:13px}
+  .arch-item .info{flex:1;min-width:200px;line-height:1.6}
+  .arch-item .rid{direction:ltr;unicode-bidi:isolate;font-weight:bold;color:#7a1f2b}
+  .arch-empty{color:#888;text-align:center;padding:20px}
   .modal{background:#fff;border-radius:12px;max-width:420px;width:100%;padding:20px;font-family:Tahoma,sans-serif;font-size:14px;line-height:1.8;text-align:center}
   .modal h3{margin:0 0 8px;color:var(--maroon)}
   .modal .btn{display:inline-block;text-decoration:none;margin:6px 4px}
@@ -206,8 +214,9 @@
     <label class="mi staff-only" id="btnOpen">📂 فتح ملف<input type="file" id="openFile" accept=".html,.htm,text/html" hidden></label>
     <button class="mi" id="btnSave">💾 حفظ ملف</button>
     <button class="mi" id="btnPrint">🖨️ طباعة / PDF</button>
+    <button class="mi director-only" id="btnArchive">📁 الأرشيف</button>
     <button class="mi danger" id="btnReset">🗑️ مسح الاستمارة</button>
-    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 5 — 9/12</div>
+    <div class="mi ver" style="font-size:11px;color:#888;cursor:default">الإصدار 6 — 9/12</div>
   </div>
 </div>
 <div class="progress" id="progress"></div>
@@ -416,8 +425,8 @@
     document.getElementById('btnStaff').textContent = role ? ('🚪 خروج من ' + DEPTS[role].name) : '🔒 دخول قسم (للموظفين)';
     const nx = NEXT[role || 'agent'];
     const bs = document.getElementById('btnSend');
-    bs.textContent = nx ? '📤 إرسال' : '✔ آخر مرحلة'; bs.title = nx ? ('إرسال إلى ' + DEPTS[nx].name) : '';
-    bs.hidden = !nx;
+    bs.textContent = nx ? '📤 إرسال' : '📁 اعتماد وحفظ في الأرشيف'; bs.title = nx ? ('إرسال إلى ' + DEPTS[nx].name) : '';
+    bs.hidden = false;
     renderSigs();
     const dd = document.querySelector('[data-k=doneDate]'); if (dd) dd.disabled = role !== 'director';
   }
@@ -584,9 +593,9 @@
     const json = JSON.stringify(st).replace(/</g,'\\u003c');
     return PRISTINE.replace(/(<script type="application\/json" id="embedded-state">)[\s\S]*?(<\/script>)/, (m,a,b)=>a+json+b);
   }
-  async function deliver(html, name){
-    const blob = new Blob([html], {type:'text/html'});
-    let file = null; try{ file = new File([blob], name, {type:'text/html'}); }catch(e){}
+  async function deliver(html, name){ return deliverBlob(new Blob([html], {type:'text/html'}), name); }
+  async function deliverBlob(blob, name){
+    let file = null; try{ file = new File([blob], name, {type: blob.type}); }catch(e){}
     const touch = window.matchMedia && matchMedia('(pointer:coarse)').matches;
     if (touch && file && navigator.canShare && navigator.canShare({files:[file]})){
       try{ await navigator.share({files:[file], title:name}); toast('تم'); return; }
@@ -733,7 +742,7 @@
   }
   document.getElementById('btnSend').onclick = async ()=>{
     persist();
-    const nx = NEXT[role || 'agent']; if (!nx) return;
+    const nx = NEXT[role || 'agent']; if (!nx){ archiveCurrent(); return; }
     const d = DEPTS[nx], people = (d.people || []).filter(x=>x && x.phone);
     let msg = (MC.k && MC.k === msgKey()) ? MC.msg : null;
     if (!msg){ toast('جاري التجهيز...'); msg = await makeMessage(); MC = { k: msgKey(), msg }; }
@@ -748,6 +757,86 @@
     bg.querySelector('[data-a=close]').onclick = ()=>bg.remove();
     document.body.appendChild(bg);
   };
+
+  // ===================== الأرشيف (على جهاز الإدارة) =====================
+  const ADB = {
+    open(){ if (this.p) return this.p;
+      this.p = new Promise((res, rej)=>{ const r = indexedDB.open('waqf-archive', 1);
+        r.onupgradeneeded = ()=>r.result.createObjectStore('req', {keyPath:'rid'});
+        r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error); });
+      return this.p; },
+    async tx(mode, fn){ const db = await this.open(); return new Promise((res, rej)=>{ const t = db.transaction('req', mode); const st = t.objectStore('req');
+      const out = fn(st); t.oncomplete = ()=>res(out && out.result !== undefined ? out.result : out); t.onerror = ()=>rej(t.error); }); },
+    put(rec){ return this.tx('readwrite', s=>s.put(rec)); },
+    del(rid){ return this.tx('readwrite', s=>s.delete(rid)); },
+    all(){ return this.tx('readonly', s=>s.getAll()); }
+  };
+  const TYPES = { new:'إبرام', renew:'تجديد', cancel:'إلغاء', other:'أخرى' };
+  async function archiveCurrent(){
+    if (!state.sig || !state.sig.director){ uiAlert('وقّع في خانة الإدارة أولاً، ثم اضغط «اعتماد وحفظ في الأرشيف».'); return; }
+    ensureRid();
+    if (!state.stamp && !(await uiConfirm('لم يُوضع ختم الإدارة. حفظ في الأرشيف بدون ختم؟', 'حفظ'))) return;
+    const rec = JSON.parse(JSON.stringify(state)); rec.archivedAt = Date.now();
+    try{ await ADB.put(rec); }catch(e){ uiAlert('تعذّر الحفظ في الأرشيف على هذا الجهاز. افتح الرابط في Safari أو Chrome وحاول مرة أخرى.'); return; }
+    state.archived = rec.archivedAt; finishSend('الأرشيف');
+    const txt = '✔ تم اعتماد الطلب ' + rec.rid + ' وحفظه في الأرشيف — هذه استمارة جديدة.';
+    try{ sessionStorage.setItem('waqf-sent', txt); }catch(e){} showSent(txt);
+  }
+  function csvCell(v){ v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
+  async function openArchive(){
+    let recs = []; try{ recs = await ADB.all(); }catch(e){ uiAlert('الأرشيف غير متاح في هذا المتصفح. افتح الرابط في Safari أو Chrome.'); return; }
+    recs.sort((a,b)=>(b.archivedAt||0)-(a.archivedAt||0));
+    const bg = document.createElement('div'); bg.className = 'modal-bg';
+    bg.innerHTML = '<div class="modal arch"><h3 style="text-align:center;margin:0">📁 أرشيف المعاملات المعتمدة</h3>'
+      + '<div class="arch-tools"><input type="search" placeholder="بحث: رقم الطلب، الاسم، الوقف..." data-a="q">'
+      + '<button class="btn ghost small" type="button" data-a="csv">⬇️ Excel</button>'
+      + '<button class="btn ghost small" type="button" data-a="bak">💾 نسخة احتياطية</button>'
+      + '<label class="btn ghost small">📥 استعادة<input type="file" accept=".json,application/json" hidden data-a="restore"></label></div>'
+      + '<div data-a="count" style="font-size:12px;color:#666"></div><div data-a="list"></div>'
+      + '<div style="text-align:center"><button class="btn ghost" type="button" data-a="close">إغلاق</button></div></div>';
+    const list = bg.querySelector('[data-a=list]'), q = bg.querySelector('[data-a=q]');
+    const draw = ()=>{
+      const s = normPass(q.value);
+      const shown = recs.filter(r=>!s || normPass([r.rid, r.v.applicant, r.v.waqf, r.v.waqfNo, r.v.wilaya, r.v.area].join(' ')).includes(s));
+      bg.querySelector('[data-a=count]').textContent = 'عدد المعاملات: ' + shown.length + (s ? ' من ' + recs.length : '');
+      list.innerHTML = shown.length ? '' : '<div class="arch-empty">لا توجد معاملات' + (s ? ' مطابقة' : ' في الأرشيف بعد') + '</div>';
+      shown.forEach(r=>{
+        const it = document.createElement('div'); it.className = 'arch-item';
+        it.innerHTML = '<div class="info"><span class="rid"></span> · <b data-f="n"></b><br><span data-f="d" style="color:#555"></span></div>'
+          + '<button class="btn small" type="button" data-a="open">فتح</button><button class="btn ghost small" type="button" data-a="print">🖨️ طباعة</button>'
+          + '<button class="btn ghost small" type="button" data-a="del" style="color:#a33">حذف</button>';
+        it.querySelector('.rid').textContent = r.rid;
+        it.querySelector('[data-f=n]').textContent = r.v.applicant || 'بدون اسم';
+        it.querySelector('[data-f=d]').textContent = [r.v.waqf && ('وقف ' + r.v.waqf), TYPES[r.v.reqType] && ('طلب ' + TYPES[r.v.reqType]), r.v.wilaya, 'اعتُمد ' + new Date(r.archivedAt).toLocaleDateString('ar-OM')].filter(Boolean).join(' · ');
+        const load = ()=>{ persist(); const st = JSON.parse(JSON.stringify(r)); st.id = 'a' + r.rid; bg.remove(); loadState(st); };
+        it.querySelector('[data-a=open]').onclick = ()=>{ load(); toast('تم فتح الطلب ' + r.rid + ' من الأرشيف'); };
+        it.querySelector('[data-a=print]').onclick = ()=>{ load(); setTimeout(()=>{ fitPrint(); window.print(); }, 300); };
+        it.querySelector('[data-a=del]').onclick = async ()=>{ if (!(await uiConfirm('حذف الطلب ' + r.rid + ' من الأرشيف نهائياً؟', 'حذف'))) return;
+          await ADB.del(r.rid); recs = recs.filter(x=>x.rid !== r.rid); draw(); };
+        list.appendChild(it);
+      });
+    };
+    q.oninput = draw; draw();
+    bg.querySelector('[data-a=close]').onclick = ()=>bg.remove();
+    bg.querySelector('[data-a=csv]').onclick = ()=>{
+      const head = ['رقم الطلب','مقدم الطلب','الوقف','رقم الوقف','المنطقة','الولاية','نوع الطلب','النشاط','رأي الأوقاف','رأي المالية','رأي الباحث القانوني','رأي الإدارة','تاريخ الإنجاز','تاريخ الاعتماد','عدد المرفقات'];
+      const rows = recs.map(r=>{ const v = r.v; return [r.rid, v.applicant, v.waqf, v.waqfNo, v.area, v.wilaya, TYPES[v.reqType] || '', v.activity,
+        [v.awqafRes, v.awqafReason].filter(Boolean).join(' - '), [v.finRes, v.finReason].filter(Boolean).join(' - '), v.legalOpinion, v.dirOpinion, v.doneDate,
+        new Date(r.archivedAt).toLocaleDateString('en-GB'), (r.att||[]).length]; });
+      const csv = '\ufeff' + [head].concat(rows).map(r=>r.map(csvCell).join(',')).join('\r\n');
+      deliverBlob(new Blob([csv], {type:'text/csv'}), 'أرشيف_المعاملات_' + new Date().toISOString().slice(0,10) + '.csv');
+    };
+    bg.querySelector('[data-a=bak]').onclick = ()=>deliverBlob(new Blob([JSON.stringify({waqfArchive:1, recs})], {type:'application/json'}), 'نسخة_احتياطية_الأرشيف_' + new Date().toISOString().slice(0,10) + '.json');
+    bg.querySelector('[data-a=restore]').onchange = async e=>{
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try{ const d = JSON.parse(await f.text()); if (!d || !Array.isArray(d.recs)) throw 0;
+        for (const r of d.recs) if (r && r.rid) await ADB.put(r);
+        recs = (await ADB.all()).sort((a,b)=>(b.archivedAt||0)-(a.archivedAt||0)); draw(); toast('تمت الاستعادة: ' + d.recs.length + ' معاملة');
+      }catch(err){ uiAlert('الملف غير صالح'); }
+    };
+    document.body.appendChild(bg);
+  }
+  document.getElementById('btnArchive').onclick = ()=>{ document.getElementById('menu').hidden = true; openArchive(); };
 
   // ملاءمة الطباعة لورقة A4 واحدة: يُقاس ارتفاع الاستمارة بقواعد الطباعة ثم تُصغَّر عند الحاجة
   function fitPrint(){
