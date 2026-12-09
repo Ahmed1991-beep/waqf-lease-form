@@ -15,14 +15,25 @@
   .toolbar{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid #ddd;
     display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;padding:10px 12px;
     font-family:"Tahoma",sans-serif;font-size:14px}
-  .toolbar .hint{color:var(--muted);margin-inline-start:12px}
+  .toolbar{justify-content:space-between!important;flex-wrap:nowrap!important}
+  .toolbar .who{flex:1;text-align:center;color:var(--ok);font-weight:bold;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #btnMenu{font-size:18px;padding:4px 14px}
+  .menu{position:absolute;top:100%;left:8px;min-width:230px;background:#fff;border:1px solid #ddd;border-radius:12px;
+    box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px;display:flex;flex-direction:column;gap:2px;z-index:30}
+  .menu[hidden]{display:none}
+  .mi{display:block;width:100%;text-align:right;background:none;border:none;border-radius:8px;padding:10px 12px;font:inherit;font-size:15px;color:#222;cursor:pointer}
+  .mi:hover{background:#f6f1ec}
+  select.mi{background:#faf6f1;border:1px solid #eee}
+  .mi.danger{color:#b00020}
   .btn{border:1px solid var(--maroon);background:var(--maroon);color:#fff;border-radius:6px;
     padding:7px 14px;font:inherit;cursor:pointer}
   .btn.ghost{background:#fff;color:var(--maroon)}
   .btn.small{padding:3px 10px;font-size:13px}
   .btn:disabled{opacity:.45;cursor:not-allowed}
-  .progress{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:10px;font-family:Tahoma,sans-serif;font-size:13px}
-  .chip{padding:3px 10px;border-radius:20px;background:#fff;border:1px solid #ccc;color:var(--muted)}
+  .progress{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;padding:6px;font-family:Tahoma,sans-serif;font-size:11px}
+  body.agent-mode .progress{display:none}
+  .progress{flex-wrap:nowrap!important;overflow-x:auto;justify-content:flex-start!important}
+  .chip{white-space:nowrap;padding:1px 8px;border-radius:20px;background:#fff;border:1px solid #ccc;color:var(--muted)}
   .chip.done{background:#e7f4ec;border-color:#9fd0b2;color:var(--ok)}
 
   .page{container-type:inline-size;max-width:900px;margin:18px auto 40px;background:#fff;padding:0;box-shadow:0 2px 14px rgba(0,0,0,.08)}
@@ -143,14 +154,17 @@
 
 <div class="toolbar">
   <button class="btn" id="btnSend">📤 إرسال</button>
-  <button class="btn ghost" id="btnSave">💾 حفظ ملف</button>
-  <button class="btn ghost" id="btnPrint">🖨️ طباعة / PDF</button>
-  <button class="btn ghost" id="btnStaff">🔒 دخول قسم</button>
-  <button class="btn ghost staff-only" id="btnImport">📥 استيراد رسالة</button>
-  <select class="btn ghost staff-only" id="reqList" style="max-width:220px"></select>
-  <label class="btn ghost staff-only" id="btnOpen">📂 فتح ملف<input type="file" id="openFile" accept=".html,.htm,text/html" hidden></label>
-  <button class="btn ghost" id="btnReset">مسح الاستمارة</button>
-  <span class="hint" id="modeHint"></span>
+  <span class="who" id="modeHint"></span>
+  <button class="btn ghost" id="btnMenu" aria-label="القائمة">☰</button>
+  <div class="menu" id="menu" hidden>
+    <button class="mi" id="btnStaff">🔒 دخول قسم</button>
+    <select class="mi staff-only" id="reqList"></select>
+    <button class="mi staff-only" id="btnImport">📥 استيراد رسالة</button>
+    <label class="mi staff-only" id="btnOpen">📂 فتح ملف<input type="file" id="openFile" accept=".html,.htm,text/html" hidden></label>
+    <button class="mi" id="btnSave">💾 حفظ ملف</button>
+    <button class="mi" id="btnPrint">🖨️ طباعة / PDF</button>
+    <button class="mi danger" id="btnReset">🗑️ مسح الاستمارة</button>
+  </div>
 </div>
 <div class="progress" id="progress"></div>
 
@@ -349,13 +363,11 @@
   function applyMode(){
     document.body.classList.toggle('agent-mode', !role);
     Object.keys(DEPTS).forEach(k=>document.body.classList.toggle('role-'+k, role === k));
-    document.getElementById('modeHint').textContent = role
-      ? ('🔓 ' + DEPTS[role].name + ' — يمكنك تعبئة قسمك فقط.')
-      : 'عبّئ بياناتك ووقّع وأرفق المستندات، ثم اضغط «إرسال».';
-    document.getElementById('btnStaff').textContent = role ? ('🔓 خروج (' + DEPTS[role].name + ')') : '🔒 دخول قسم';
+    document.getElementById('modeHint').textContent = role ? ('🔓 ' + DEPTS[role].name) : '';
+    document.getElementById('btnStaff').textContent = role ? ('🚪 خروج من ' + DEPTS[role].name) : '🔒 دخول قسم (للموظفين)';
     const nx = NEXT[role || 'agent'];
     const bs = document.getElementById('btnSend');
-    bs.textContent = nx ? ('📤 إرسال إلى ' + DEPTS[nx].name) : '✔ آخر مرحلة';
+    bs.textContent = nx ? '📤 إرسال' : '✔ آخر مرحلة'; bs.title = nx ? ('إرسال إلى ' + DEPTS[nx].name) : '';
     bs.hidden = !nx;
     renderSigs();
     const dd = document.querySelector('[data-k=doneDate]'); if (dd) dd.disabled = role !== 'director';
@@ -619,6 +631,13 @@
         toast('تم فتح الطلب ' + (target.rid || '') + ' ✔');
         if (!role) setTimeout(()=>uiAlert('تم فتح الطلب ' + (target.rid || '') + '. اضغط «🔒 دخول قسم» واكتب رمز قسمك لتعبئة قسمك.'), 400);
   }
+  // القائمة
+  const menu = document.getElementById('menu');
+  document.getElementById('btnMenu').onclick = e=>{ e.stopPropagation(); menu.hidden = !menu.hidden; };
+  document.addEventListener('click', e=>{ if (!menu.hidden && !menu.contains(e.target) && e.target.id !== 'btnMenu') menu.hidden = true; });
+  menu.querySelectorAll('button.mi').forEach(b=>b.addEventListener('click', ()=>{ menu.hidden = true; }));
+  ['reqList','openFile'].forEach(id=>document.getElementById(id).addEventListener('change', ()=>{ menu.hidden = true; }));
+
   // فتح الطلب تلقائياً من الرابط
   if (location.hash.indexOf(MSG_TAG) === 0){
     const hashText = decodeURIComponent(location.hash);
